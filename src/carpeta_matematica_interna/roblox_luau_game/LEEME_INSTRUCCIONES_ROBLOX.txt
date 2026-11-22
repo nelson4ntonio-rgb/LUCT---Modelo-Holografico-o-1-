@@ -1,0 +1,48 @@
+================================================================================
+PAQUETE DE JUEGO ROBLOX: SANDBOX CELULAR PvPvE + FORJA 3D VOLUMÉTRICA + TETRIS
+Arquitectura Celular Desacoplada LUCT (Creado para: nelson4ntonio@gmail.com)
+================================================================================
+
+1. CÓMO ABRIR Y JUGAR DIRECTO SIN CONFIGURAR NADA (MÉTODO 1 CLIC):
+------------------------------------------------------------------
+- Haz doble clic sobre el archivo:
+  "LUCT_Juego_Completo_Ciudad_Forja3D_Tetris.rbxlx"
+- Se abrirá automáticamente en Roblox Studio con los 5 scripts Luau ya
+  colocados en sus carpetas exactas (ReplicatedStorage, ServerScriptService
+  y StarterPlayerScripts) y el Spawn en la Isla Base A.
+- Presiona "Play" (F5) en Roblox Studio y ya estarás jugando dentro de la
+  Ciudad Central y las 3 Islas Flotantes.
+
+2. CONTROLES DENTRO DEL JUEGO EN ROBLOX:
+----------------------------------------
+- [CLIC IZQUIERDO]: Disparar proyectil físico visible (en Modo Destructivo o Modo Tetris).
+- [TECLA E]: Alternar entre:
+    * MODO DESTRUCTIVO (5 IMPACTOS):
+      - Impacto 1: Quiebra el bloque sólido (4x4x4) y lo SUBDIVIDE en 4 sub-cubos sin quitar volumen.
+      - Impactos 2, 3 y 4: Arranca el sub-cubo exacto donde pega la bala (o arranca 2 sub-cubos de 1 tiro si tienes equipada la Célula Crítica 2x1 en tu Socket).
+      - Impacto 5: Destruye el último sub-cubo y suma +1 Célula (o +2) a tu inventario.
+    * MODO CREATIVO (TETRIS EN VUELO):
+      - Lanza un bloque o pieza tipo Tetris (L o Barra) que viaja volando desde tu personaje y se encaja en el terreno al impactar.
+- [TECLA F] o Botón Amarillo [FORJA 3D & SOCKETS]:
+    * Abre la Forja Volumétrica Píxel por Píxel (grilla 8x8) con 3 Capas de Volumen (Capa 1 Base, Capa 2 Media, Capa 3 Relieve Exterior).
+    * Elige cualquiera de las 6 Células Útero del cuerpo (Cabeza, Torso, Brazos, Piernas).
+    * Elige colores y texturas del Mercado Simulado (Modo Prueba Gratis activo) y Auras Luminosas.
+    * Pulsa [GUARDAR EN INVENTARIO Y EQUIPAR EN 3D]: la armadura se guarda en DataStoreService y se suelda físicamente al cuerpo 3D de tu personaje.
+- [BARRA ESPACIADORA (2 VECES)]: Doble Salto de Energía.
+- [TECLA Q]: Dash Evasivo (enfriamiento reducido en -35% con el Socket de Impulso Cinético).
+- [MANTENER TECLA R y SOLTAR]: Proyecta tu Sombra Holográfica Cian a distancia y al soltar R te teletransporta a la Sombra.
+
+3. ESTRUCTURA DE LOS 5 ARCHIVOS .LUAU INCLUIDOS:
+------------------------------------------------
+- 01_CatalogoCelulas_Module.luau        -> ReplicatedStorage.LUCT_CatalogoCelulas (ModuleScript)
+- 02_MundoCiudadYBloques5Impactos_Server.luau -> ServerScriptService.LUCT_MundoYSubdivisionServer (Script)
+- 03_NPCsCognitivosCiudad_Server.luau   -> ServerScriptService.LUCT_NPCsCognitivosServer (Script)
+- 04_Forja3DVolumetricaYSockets_Server.luau -> ServerScriptService.LUCT_Forja3DServer (Script)
+- 05_ControlJugador_ForjaGUI_Client.luau -> StarterPlayer.StarterPlayerScripts.LUCT_ClienteJuegoYForja (LocalScript)
+
+NOTA PARA PERSISTENCIA PERMANENTE EN LA NUBE DE ROBLOX:
+Cuando publiques tu juego en Roblox Studio (File -> Publish to Roblox), entra a:
+Game Settings -> Security -> Activa "Enable Studio Access to API Services".
+Con eso, DataStoreService guardará tus armaduras en la nube de Roblox para siempre.
+Mientras trabajes en local sin publicarlo, el script incluye memoria de respaldo
+automática de sesión para que nunca falle.

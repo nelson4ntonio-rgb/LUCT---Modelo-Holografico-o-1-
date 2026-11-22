@@ -1,0 +1,8 @@
+{
+  "name": "LUCT Core Spec v1.0 - Deterministic O(1) Branchless Kernel",
+  "description": "Deterministic O(1) data operating system kernel featuring Matriz Mariposa 505/396, 4-layer skeleton (5+4=9), 2D-to-3D orthogonal folding, 3-engine triad, and branchless modular routing (Mod 6 / Mod 9).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

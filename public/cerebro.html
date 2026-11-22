@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cerebro Visual LUCT — Estímulo, Viaje, Choques 3-6-9 y Oración</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes ping-slow {
+      0% { transform: scale(0.9); opacity: 0.8; }
+      50% { transform: scale(1.3); opacity: 0.2; }
+      100% { transform: scale(0.9); opacity: 0.8; }
+    }
+    .pulse-ring {
+      animation: ping-slow 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen p-4 sm:p-8 flex flex-col justify-between selection:bg-cyan-500/30 selection:text-cyan-200">
+  
+  <div class="max-w-6xl w-full mx-auto space-y-6">
+    <!-- Header -->
+    <header class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-fuchsia-950 border border-fuchsia-600 text-fuchsia-300 font-mono text-xs font-bold uppercase">
+            LUCT CORE — CEREBRO VISUAL
+          </span>
+          <span class="text-xs font-mono text-slate-400">
+            Pulso: <b id="live-pulse" class="text-cyan-400">0</b> (63 bpm / 1.05 Hz) · Bloque <b id="live-block" class="text-amber-400">#0</b>
+          </span>
+        </div>
+        <h1 class="text-2xl font-bold text-white mt-1">Reflejo Neuronal Cinético: De Oreja a Hemisferio y Oración</h1>
+        <p class="text-slate-400 text-sm italic mt-0.5">
+          "Un cerebro visible donde una célula viaja de oreja a hemisferio, choca, y el choque la ordena en una oración."
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <a href="/" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono flex items-center gap-1.5 transition-colors">
+          ← Volver a LUCT App
+        </a>
+      </div>
+    </header>
+
+    <!-- Panel de Medición (C.6) -->
+    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 font-mono text-xs">
+      <div class="bg-slate-900/90 border border-slate-800 p-3 rounded-xl">
+        <div class="text-slate-400 text-[11px]">PULSO ACTUAL</div>
+        <div class="text-lg font-bold text-cyan-400 mt-1" id="m-pulso">0 <span class="text-[10px] text-slate-500">/ 63bpm</span></div>
+        <div class="text-[10px] text-slate-400 mt-0.5" id="m-bloque">Bloque #0</div>
+      </div>
+      <div class="bg-slate-900/90 border border-slate-800 p-3 rounded-xl">
+        <div class="text-slate-400 text-[11px]">DESFASE HEMISFÉRICO</div>
+        <div class="text-lg font-bold text-amber-400 mt-1" id="m-desfase">952 <span class="text-[10px] text-slate-500">ms</span></div>
+        <div class="text-[10px] text-slate-400 mt-0.5" id="m-desfase-p">Δt: 1.00 pulso</div>
+      </div>
+      <div class="bg-slate-900/90 border border-slate-800 p-3 rounded-xl">
+        <div class="text-slate-400 text-[11px]">CRUCES VÁLVULA (POS 5)</div>
+        <div class="text-lg font-bold text-fuchsia-400 mt-1" id="m-cruces">0</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">Costo 1 byte / cruce</div>
+      </div>
+      <div class="bg-slate-900/90 border border-slate-800 p-3 rounded-xl">
+        <div class="text-slate-400 text-[11px]">CHOQUES EJE 3 (EXP.)</div>
+        <div class="text-lg font-bold text-emerald-400 mt-1" id="m-eje3">0</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">Vibración inmaterial</div>
+      </div>
+      <div class="bg-slate-900/90 border border-slate-800 p-3 rounded-xl">
+        <div class="text-slate-400 text-[11px]">CHOQUES EJE 6 & 9</div>
+        <div class="text-lg font-bold text-cyan-400 mt-1">
+          <span id="m-eje6">0</span> | <span id="m-eje9">0</span>
+        </div>
+        <div class="text-[10px] text-slate-400 mt-0.5">Acción (6) y Destino (9)</div>
+      </div>
+      <div class="bg-slate-900/90 border border-slate-800 p-3 rounded-xl">
+        <div class="text-slate-400 text-[11px]">ORACIONES / DUDAS</div>
+        <div class="text-lg font-bold text-purple-400 mt-1">
+          <span id="m-oraciones">0</span> / <span id="m-dudas" class="text-amber-400">? 0</span>
+        </div>
+        <div class="text-[10px] text-slate-400 mt-0.5">CV3 Duda computable</div>
+      </div>
+    </section>
+
+    <!-- Canvas Central del Cerebro Visual (C.2) -->
+    <main class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-6">
+      
+      <!-- Controles de estimulación -->
+      <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800">
+        <div class="flex items-center gap-3">
+          <button id="btn-estimulo" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-fuchsia-600 text-white font-mono text-xs font-bold flex items-center gap-2 hover:brightness-110 shadow-lg shadow-cyan-950 transition-all cursor-pointer">
+            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z"/></svg>
+            Inyectar Estímulo en Oreja (0)
+          </button>
+          <span id="status-label" class="text-xs font-mono text-slate-400">Listo para disparar estímulo</span>
+        </div>
+
+        <div class="flex items-center gap-2 font-mono text-xs">
+          <span class="text-slate-400">Verbo Pos 6:</span>
+          <button id="btn-verb-accion" class="px-3 py-1.5 rounded-lg border border-emerald-500 bg-emerald-950 text-emerald-300 font-bold cursor-pointer">
+            Acción (Conducir)
+          </button>
+          <button id="btn-verb-comprension" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-white cursor-pointer">
+            Comprensión (Comer)
+          </button>
+        </div>
+      </div>
+
+      <!-- Diagrama SVG de los Dos Hemisferios y Puente (Pos 5) -->
+      <div class="relative bg-slate-950 border border-slate-800 rounded-xl p-4 min-h-[340px] flex items-center justify-center">
+        <svg id="brain-svg" viewBox="0 0 600 280" class="w-full h-full max-h-[340px]">
+          <defs>
+            <linearGradient id="gradPuente" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.3" />
+              <stop offset="50%" stop-color="#d946ef" stop-opacity="0.8" />
+              <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.3" />
+            </linearGradient>
+          </defs>
+
+          <!-- Oreja (0) -->
+          <g id="ear-group" class="cursor-pointer" transform="translate(15, 100)">
+            <rect width="40" height="90" rx="20" fill="#082f49" stroke="#0284c7" stroke-width="2" stroke-dasharray="3 3"/>
+            <path d="M 35 25 C 20 25, 20 70, 35 70" fill="none" stroke="#38bdf8" stroke-width="2.5" />
+            <text x="20" y="105" fill="#38bdf8" font-size="9" font-family="monospace" text-anchor="middle">OREJA (0)</text>
+          </g>
+
+          <!-- Hemisferio Izquierdo (1) -->
+          <g transform="translate(90, 25)">
+            <path d="M 120 10 C 30 10, 0 60, 0 125 C 0 195, 40 235, 120 235 C 135 235, 140 185, 140 125 C 140 60, 135 10, 120 10 Z" fill="#022c22" fill-opacity="0.4" stroke="#10b981" stroke-width="2" />
+            <text x="70" y="24" fill="#34d399" font-size="10" font-family="monospace" font-weight="bold">HEMISFERIO IZQ (1)</text>
+          </g>
+
+          <!-- Puente Válvula (Pos 5) -->
+          <g transform="translate(230, 125)">
+            <rect id="rect-valvula" x="0" y="0" width="80" height="44" rx="6" fill="url(#gradPuente)" stroke="#d946ef" stroke-width="2.5" />
+            <text x="40" y="26" fill="#ffffff" font-size="10" font-family="monospace" font-weight="bold" text-anchor="middle">VÁLVULA 5</text>
+            <text x="40" y="55" fill="#d946ef" font-size="8" font-family="monospace" text-anchor="middle">(Costo = 1)</text>
+          </g>
+
+          <!-- Hemisferio Derecho (4) -->
+          <g transform="translate(310, 25)">
+            <path d="M 20 10 C 110 10, 140 60, 140 125 C 140 195, 100 235, 20 235 C 5 235, 0 185, 0 125 C 0 60, 5 10, 20 10 Z" fill="#2e1065" fill-opacity="0.4" stroke="#8b5cf6" stroke-width="2" />
+            <text x="70" y="24" fill="#c084fc" font-size="10" font-family="monospace" font-weight="bold">HEMISFERIO DER (4)</text>
+          </g>
+
+          <!-- Trayectoria diagonal guiada -->
+          <path d="M 55 145 L 270 145 L 380 205 L 470 145" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="3 3"/>
+
+          <!-- Destellos de choques -->
+          <g id="shock-3" transform="translate(270, 145)" style="display: none;">
+            <circle cx="0" cy="0" r="28" fill="#38bdf8" fill-opacity="0.4" class="pulse-ring" />
+            <circle cx="0" cy="0" r="14" fill="#06b6d4" />
+            <text x="0" y="4" fill="#fff" font-size="12" font-family="monospace" font-weight="bold" text-anchor="middle">3</text>
+            <text x="0" y="-18" fill="#38bdf8" font-size="9" font-family="monospace" font-weight="bold" text-anchor="middle">EXPERIENCIA</text>
+          </g>
+
+          <g id="shock-6" transform="translate(380, 205)" style="display: none;">
+            <circle cx="0" cy="0" r="28" fill="#eab308" fill-opacity="0.4" class="pulse-ring" />
+            <circle cx="0" cy="0" r="14" fill="#ca8a04" />
+            <text x="0" y="4" fill="#fff" font-size="12" font-family="monospace" font-weight="bold" text-anchor="middle">6</text>
+            <text x="0" y="-18" fill="#eab308" font-size="9" font-family="monospace" font-weight="bold" text-anchor="middle">VERBO (POS 6)</text>
+          </g>
+
+          <g id="shock-9" transform="translate(470, 145)" style="display: none;">
+            <circle cx="0" cy="0" r="32" fill="#d946ef" fill-opacity="0.4" class="pulse-ring" />
+            <circle cx="0" cy="0" r="16" fill="#a21caf" />
+            <text x="0" y="5" fill="#fff" font-size="13" font-family="monospace" font-weight="bold" text-anchor="middle">9</text>
+            <text x="0" y="-20" fill="#f0abfc" font-size="9" font-family="monospace" font-weight="bold" text-anchor="middle">DESTINO (POS 9)</text>
+          </g>
+
+          <!-- Partícula viajera -->
+          <circle id="traveling-cell" cx="35" cy="145" r="7" fill="#ffffff" stroke="#38bdf8" stroke-width="3" style="display: none;" />
+        </svg>
+
+        <div id="rejection-toast" class="absolute bottom-4 left-4 right-4 bg-rose-950 border border-rose-600 text-rose-300 text-xs font-mono p-3 rounded-xl hidden flex items-center gap-2">
+          <span>⚠️ DESACOPLE ARMÓNICO: Los nodos no resuenan (fases distintas y no suman 7). La molécula no pega.</span>
+        </div>
+      </div>
+
+      <!-- Fila de la Oración Ensamblada (C.4, C.5) -->
+      <section class="bg-slate-950 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+          <span class="text-xs font-mono font-bold text-white uppercase tracking-wider">
+            Estructura de la Oración-Pensamiento (9 Slots — Verbo en Pos 6)
+          </span>
+          <span id="sentence-badge" class="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+            En espera
+          </span>
+        </div>
+
+        <div class="grid grid-cols-9 gap-1.5 font-mono text-center text-xs">
+          <div class="p-2.5 rounded bg-slate-900 border border-slate-800"><div class="text-[9px] text-slate-500">1. Sujeto</div><div id="slot-1" class="font-bold text-cyan-300 truncate">PEPE</div></div>
+          <div class="p-2.5 rounded bg-slate-900 border border-slate-800"><div class="text-[9px] text-slate-500">2. Mod</div><div class="text-slate-600">-</div></div>
+          <div class="p-2.5 rounded bg-cyan-950/40 border border-cyan-800 text-cyan-200"><div class="text-[9px] text-cyan-400 font-bold">3. EXP (3)</div><div id="slot-3" class="font-bold truncate">-</div></div>
+          <div class="p-2.5 rounded bg-slate-900 border border-slate-800"><div class="text-[9px] text-slate-500">4. Colchón</div><div class="text-slate-600">-</div></div>
+          <div class="p-2.5 rounded bg-fuchsia-950/40 border border-fuchsia-700 text-fuchsia-200"><div class="text-[9px] text-fuchsia-400 font-bold">5. VÁLVULA</div><div class="font-bold truncate">101</div></div>
+          <div id="slot-6-box" class="p-2.5 rounded bg-slate-900 border border-slate-800"><div class="text-[9px] text-amber-400 font-bold">6. VERBO (6)</div><div id="slot-6" class="font-bold text-amber-300 truncate">-</div></div>
+          <div class="p-2.5 rounded bg-slate-900 border border-slate-800"><div class="text-[9px] text-slate-500">7. Enlace</div><div class="text-slate-500">HASTA</div></div>
+          <div class="p-2.5 rounded bg-slate-900 border border-slate-800"><div class="text-[9px] text-slate-500">8. Vínculo</div><div class="text-slate-600">-</div></div>
+          <div class="p-2.5 rounded bg-purple-950/40 border border-purple-700 text-purple-200"><div class="text-[9px] text-purple-400 font-bold">9. DESTINO (9)</div><div id="slot-9" class="font-bold truncate">-</div></div>
+        </div>
+
+        <!-- Ejecución de Acción o Duda Computable -->
+        <div id="execution-container" class="pt-2 hidden">
+          <!-- Acción -->
+          <div id="action-exec" class="space-y-2">
+            <div class="flex items-center justify-between text-xs font-mono text-emerald-400 font-bold">
+              <span>▶ Ejecutando caminata cinemática branchless hacia el destino...</span>
+              <span id="walk-percent">0%</span>
+            </div>
+            <div class="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border border-slate-800">
+              <div id="walk-bar" class="bg-gradient-to-r from-emerald-500 to-cyan-400 h-full w-0 transition-all"></div>
+            </div>
+          </div>
+
+          <!-- Comprensión / Duda CV3 -->
+          <div id="doubt-bubble" class="bg-amber-950/90 border border-amber-600 p-4 rounded-xl space-y-1 hidden">
+            <div class="text-xs font-mono font-bold text-amber-300">DUDA COMPUTABLE CV3 (ESTACIÓN B)</div>
+            <div class="text-white text-sm font-semibold">"¿Cómo lo hago? (Falta condición biológica de digestión)"</div>
+            <p class="text-xs text-amber-300/80">Al ser un verbo de comprensión, el sistema no alucina una acción motora ciega: suspende y enruta a la Estación B.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Traza de choques -->
+      <section class="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs">
+        <div class="text-slate-400 font-bold mb-2">TRAZA DEL REFLEJO NEURONAL EN VIVO:</div>
+        <div id="trace-logs" class="space-y-1 text-slate-300 text-[11px] max-h-32 overflow-y-auto">
+          <div class="text-slate-600 italic">Haz clic en 'Inyectar Estímulo' para ver los impactos del eje 3-6-9...</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="text-center text-xs font-mono text-slate-500">
+      LUCT Core Spec v1.0 · Criterios C.1 a C.8 · Regla: El eje 3-6-9 nace por impacto, no viaja en la cadena.
+    </footer>
+  </div>
+
+  <script>
+    let pulso = 0;
+    let bloque = 0;
+    let cruces = 0;
+    let choques = { eje3: 0, eje6: 0, eje9: 0 };
+    let oraciones = 0;
+    let dudas = 0;
+    let tipoVerbo = 'ACCION';
+    let isRunning = false;
+
+    // Reloj a 63 bpm (~952 ms)
+    setInterval(() => {
+      pulso++;
+      if (pulso % 5 === 0) bloque++;
+      document.getElementById('live-pulse').innerText = pulso;
+      document.getElementById('live-block').innerText = '#' + bloque;
+      document.getElementById('m-pulso').innerText = pulso + ' / 63bpm';
+      document.getElementById('m-bloque').innerText = 'Bloque #' + bloque;
+    }, 952);
+
+    // Conmutador de verbo
+    const btnAccion = document.getElementById('btn-verb-accion');
+    const btnComprension = document.getElementById('btn-verb-comprension');
+
+    btnAccion.onclick = () => {
+      tipoVerbo = 'ACCION';
+      btnAccion.className = 'px-3 py-1.5 rounded-lg border border-emerald-500 bg-emerald-950 text-emerald-300 font-bold cursor-pointer';
+      btnComprension.className = 'px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-white cursor-pointer';
+    };
+
+    btnComprension.onclick = () => {
+      tipoVerbo = 'COMPRENSION';
+      btnComprension.className = 'px-3 py-1.5 rounded-lg border border-amber-500 bg-amber-950 text-amber-300 font-bold cursor-pointer';
+      btnAccion.className = 'px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-white cursor-pointer';
+    };
+
+    function addLog(msg) {
+      const box = document.getElementById('trace-logs');
+      const div = document.createElement('div');
+      div.innerText = '▸ ' + msg;
+      box.prepend(div);
+    }
+
+    // Reflejo Neuronal interactivo
+    const btnEstimulo = document.getElementById('btn-estimulo');
+    const earGroup = document.getElementById('ear-group');
+    const cell = document.getElementById('traveling-cell');
+    const shock3 = document.getElementById('shock-3');
+    const shock6 = document.getElementById('shock-6');
+    const shock9 = document.getElementById('shock-9');
+
+    function disparar() {
+      if (isRunning) return;
+      isRunning = true;
+      document.getElementById('status-label').innerText = 'Viajando por sinapsis...';
+
+      // Reset
+      shock3.style.display = 'none';
+      shock6.style.display = 'none';
+      shock9.style.display = 'none';
+      document.getElementById('execution-container').classList.add('hidden');
+      document.getElementById('doubt-bubble').classList.add('hidden');
+      document.getElementById('action-exec').classList.add('hidden');
+      document.getElementById('slot-3').innerText = '-';
+      document.getElementById('slot-6').innerText = '-';
+      document.getElementById('slot-9').innerText = '-';
+
+      const t0 = Date.now();
+      cell.style.display = 'block';
+      cell.setAttribute('cx', 35);
+      cell.setAttribute('cy', 145);
+      addLog('[T+0ms] Estímulo inyectado por OREJA (0) -> Entra al Hemisferio Izquierdo (1).');
+
+      // Paso 1: Hacia Válvula
+      setTimeout(() => {
+        cell.setAttribute('cx', 270);
+        cell.setAttribute('cy', 145);
+        cruces++;
+        document.getElementById('m-cruces').innerText = cruces;
+        const delay = Date.now() - t0;
+        document.getElementById('m-desfase').innerText = delay + ' ms';
+        document.getElementById('m-desfase-p').innerText = 'Δt: ' + (delay / 952).toFixed(2) + ' pulsos';
+
+        // Primer Choque -> Eje 3
+        setTimeout(() => {
+          shock3.style.display = 'block';
+          choques.eje3++;
+          document.getElementById('m-eje3').innerText = choques.eje3;
+          document.getElementById('slot-3').innerText = 'EXP (3)';
+          addLog('[T+' + (Date.now() - t0) + 'ms] ¡Primer choque en Válvula 5! Destello: Nace el EJE 3 (Experiencia inmaterial).');
+
+          // Segundo Choque -> Diagonaliza a Eje 6
+          setTimeout(() => {
+            cell.setAttribute('cx', 380);
+            cell.setAttribute('cy', 205);
+            shock6.style.display = 'block';
+            choques.eje6++;
+            document.getElementById('m-eje6').innerText = choques.eje6;
+            const verboNombre = tipoVerbo === 'ACCION' ? 'CONDUCIR' : 'COMER';
+            document.getElementById('slot-6').innerText = verboNombre;
+            addLog('[T+' + (Date.now() - t0) + 'ms] ¡Segundo choque! Diagonalización bajo el 1: Nace el EJE 6 (Verbo: ' + verboNombre + ').');
+
+            // Tercer Choque -> Cruce terna a Eje 9
+            setTimeout(() => {
+              cell.setAttribute('cx', 470);
+              cell.setAttribute('cy', 145);
+              shock9.style.display = 'block';
+              choques.eje9++;
+              document.getElementById('m-eje9').innerText = choques.eje9;
+              const destinoNombre = tipoVerbo === 'ACCION' ? 'BOTON_PLAY' : 'ZONA_FRUTA';
+              document.getElementById('slot-9').innerText = destinoNombre;
+              addLog('[T+' + (Date.now() - t0) + 'ms] ¡Tercer choque! Cruce de terna: Nace el EJE 9 (Destino: ' + destinoNombre + ').');
+
+              // Ensamblado
+              setTimeout(() => {
+                oraciones++;
+                document.getElementById('m-oraciones').innerText = oraciones;
+                document.getElementById('execution-container').classList.remove('hidden');
+                document.getElementById('sentence-badge').innerText = tipoVerbo === 'ACCION' ? 'ACCIONABLE' : 'PREGUNTA (CV3)';
+
+                if (tipoVerbo === 'ACCION') {
+                  document.getElementById('action-exec').classList.remove('hidden');
+                  const bar = document.getElementById('walk-bar');
+                  const label = document.getElementById('walk-percent');
+                  bar.style.width = '0%';
+                  let p = 0;
+                  const walkTimer = setInterval(() => {
+                    p += 10;
+                    bar.style.width = p + '%';
+                    label.innerText = p + '%';
+                    if (p >= 100) {
+                      clearInterval(walkTimer);
+                      isRunning = false;
+                      document.getElementById('status-label').innerText = 'Caminata completada exitosamente.';
+                    }
+                  }, 120);
+                } else {
+                  dudas++;
+                  document.getElementById('m-dudas').innerText = '? ' + dudas;
+                  document.getElementById('doubt-bubble').classList.remove('hidden');
+                  isRunning = false;
+                  document.getElementById('status-label').innerText = 'Duda formulada sin colapso ciego.';
+                }
+              }, 600);
+            }, 600);
+          }, 600);
+        }, 600);
+      }, 600);
+    }
+
+    btnEstimulo.onclick = disparar;
+    earGroup.onclick = disparar;
+  </script>
+</body>
+</html>
