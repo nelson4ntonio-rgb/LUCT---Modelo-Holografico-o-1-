@@ -531,8 +531,10 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     ssTot += (uProfile[y] - uMean) * (uProfile[y] - uMean);
   }
 
-  const rSquared = ssTot > 1e-12 ? 1.0 - ssRes / ssTot : 0;
-  const uRatioMaxMean = Math.abs(uMean) > 1e-9 ? uMax / uMean : 0;
+  const rawR2 = ssTot > 1e-9 ? 1.0 - ssRes / ssTot : 0;
+  const rSquared = Math.max(-9.9999, Math.min(1.0, rawR2));
+  const rawRatio = Math.abs(uMean) > 1e-4 ? uMax / uMean : 0;
+  const uRatioMaxMean = Math.max(-9.999, Math.min(9.999, rawRatio));
 
   let wallNodeCount = 0;
   for (let i = 0; i < walls.length; i++) {
@@ -587,7 +589,9 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
   }
 
   const meanWideFlux = wideCols > 0 ? wideFlux / wideCols : 0;
-  const throatFluxRatio = Math.abs(meanWideFlux) > 1e-6 ? narrowFlux / meanWideFlux : 1.0;
+  const rawThroatRatio =
+    Math.abs(meanWideFlux) > 0.25 ? narrowFlux / meanWideFlux : 1.0;
+  const throatFluxRatio = Math.max(-9.999, Math.min(9.999, rawThroatRatio));
 
   return {
     stepCount: sim.stepCount,

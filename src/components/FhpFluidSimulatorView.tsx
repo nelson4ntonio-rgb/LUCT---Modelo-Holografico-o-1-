@@ -309,7 +309,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
         stepFhpSimulation(simRef.current, stepsPerFrame);
         renderLatticeCanvas();
         frameCounter++;
-        if (frameCounter % 3 === 0) {
+        if (frameCounter % 10 === 0) {
           setStats(computeFhpPoiseuilleStats(simRef.current));
         }
       }
@@ -427,12 +427,12 @@ export const FhpFluidSimulatorView: React.FC = () => {
   const plotW = chartW - padL - padR;
   const plotH = chartH - padT - padB;
 
-  let maxPlotU = 0.08;
+  let rawMaxU = 0.08;
   for (let y = 0; y < stats.uProfile.length; y++) {
-    if (stats.uProfile[y] > maxPlotU) maxPlotU = stats.uProfile[y];
-    if (stats.uTheoretical[y] > maxPlotU) maxPlotU = stats.uTheoretical[y];
+    if (stats.uProfile[y] > rawMaxU) rawMaxU = stats.uProfile[y];
+    if (stats.uTheoretical[y] > rawMaxU) rawMaxU = stats.uTheoretical[y];
   }
-  maxPlotU *= 1.15;
+  const maxPlotU = Math.max(0.1, Math.ceil((rawMaxU * 1.15) * 20) / 20);
 
   const measuredPolyline = Array.from(stats.uProfile)
     .map((u, y) => {
@@ -526,20 +526,20 @@ export const FhpFluidSimulatorView: React.FC = () => {
         <>
           {/* Cinta de telemetría principal: Test T0 + Poiseuille T2 + Continuidad T1 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
+            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5 min-w-0 overflow-hidden">
+              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider truncate">
                 Test T0 · Conservación de Masa
               </div>
-              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
+              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums min-w-0">
                 <span className="text-2xl font-bold text-white">
                   {stats.currentParticles.toLocaleString()}
                 </span>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-slate-400 truncate">
                   / {stats.initialParticles.toLocaleString()} part.
                 </span>
               </div>
               <div
-                className={`mt-1 text-xs font-mono tabular-nums flex items-center gap-1.5 ${
+                className={`mt-1 text-xs font-mono tabular-nums flex items-center gap-1.5 min-w-0 ${
                   t0Conserved ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
@@ -548,54 +548,52 @@ export const FhpFluidSimulatorView: React.FC = () => {
                 ) : (
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>
-                  Δ = {stats.deltaParticles} ({t0Conserved ? '100% Conservación exacta' : 'Desviación'})
+                <span className="truncate whitespace-nowrap">
+                  Δ = {stats.deltaParticles} ({t0Conserved ? '100% Conservación' : 'Desviación'})
                 </span>
               </div>
             </div>
 
-            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
+            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5 min-w-0 overflow-hidden">
+              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider truncate">
                 Test T2 · Ajuste Parabólico R²
               </div>
-              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
+              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums min-w-0">
                 <span className="text-2xl font-bold text-cyan-300">
                   {stats.rSquared.toFixed(4)}
                 </span>
-                <span className="text-xs text-slate-400">meta ≥ 0.9850</span>
+                <span className="text-xs text-slate-400 truncate">meta ≥ 0.9850</span>
               </div>
-              <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums">
-                u_max / u_mean = {stats.uRatioMaxMean.toFixed(3)} (2D ideal: 1.500)
+              <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums truncate whitespace-nowrap">
+                u_max/u_med: {stats.uRatioMaxMean.toFixed(3)} (2D: 1.500)
               </div>
             </div>
 
-            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
+            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5 min-w-0 overflow-hidden">
+              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider truncate">
                 Velocidad Longitudinal u_x
               </div>
-              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
+              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums min-w-0">
                 <span className="text-2xl font-bold text-white">{stats.uMax.toFixed(4)}</span>
-                <span className="text-xs text-slate-400">u_max</span>
+                <span className="text-xs text-slate-400 truncate">u_max</span>
               </div>
-              <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums">
-                u_mean = {stats.uMean.toFixed(4)} · Razón garganta ={' '}
-                {stats.throatFluxRatio.toFixed(3)}
+              <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums truncate whitespace-nowrap">
+                u_med: {stats.uMean.toFixed(4)} · Flujo: {stats.throatFluxRatio.toFixed(3)}
               </div>
             </div>
 
-            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5">
-              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
+            <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5 min-w-0 overflow-hidden">
+              <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider truncate">
                 Pasos y Memoria Plana
               </div>
-              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
+              <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums min-w-0">
                 <span className="text-2xl font-bold text-amber-300">
                   {stats.stepCount.toLocaleString()}
                 </span>
-                <span className="text-xs text-slate-400">pasos</span>
+                <span className="text-xs text-slate-400 truncate">pasos</span>
               </div>
-              <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums">
-                {(stats.bufferBytes / 1024).toFixed(1)} KB (2 × 8,192 B) ·{' '}
-                {stats.fluidNodeCount.toLocaleString()} fluidos
+              <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums truncate whitespace-nowrap">
+                {(stats.bufferBytes / 1024).toFixed(1)} KB · {stats.fluidNodeCount.toLocaleString()} fluidos
               </div>
             </div>
           </div>
@@ -851,7 +849,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
                       Haz clic o arrastra sobre el canal para {brushTool === 'wall' ? 'dibujar paredes' : 'borrar obstáculos'}.
                     </p>
                   </div>
-                  <div className="font-mono text-[11px] text-slate-300 tabular-nums">
+                  <div className="font-mono text-[11px] text-slate-300 tabular-nums whitespace-nowrap shrink-0">
                     {hoverNode
                       ? `(${hoverNode.x}, ${hoverNode.y}) · ${
                           hoverNode.isWall
