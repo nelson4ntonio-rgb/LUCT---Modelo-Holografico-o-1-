@@ -20,6 +20,7 @@ import { ResonanciaEnjambreView } from './components/ResonanciaEnjambreView';
 import { ConwayLuctBenchmarkView } from './components/ConwayLuctBenchmarkView';
 import { AuditoriaSistemasAncestralesView } from './components/AuditoriaSistemasAncestralesView';
 import { ArmoniaCineticaBioView } from './components/ArmoniaCineticaBioView';
+import { FhpFluidSimulatorView } from './components/FhpFluidSimulatorView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IngestPacket } from './kernel/luct_types';
 import { processKernelIngest } from './kernel/luct_engine';
@@ -153,6 +154,7 @@ export default function App() {
         {activeTab === 'ancestral' && (
           <AuditoriaSistemasAncestralesView onNavigateTab={setActiveTab} />
         )}
+        {activeTab === 'fhp_fluid' && <FhpFluidSimulatorView />}
 
         {/* CARPETA MATEMÁTICA PRIVADA (SOLO ACCESIBLE PARA EL PROPIETARIO) */}
         {isOwner && activeTab === 'bci_c_vault' && BciEmbeddedEngineVaultView && (
@@ -238,6 +240,12 @@ export default function App() {
             className="hover:text-indigo-300 font-semibold text-indigo-400 transition-colors cursor-pointer"
           >
             5. 📊 Especificaciones
+          </button>
+          <button
+            onClick={() => setActiveTab('fhp_fluid')}
+            className="hover:text-sky-300 font-semibold text-sky-400 transition-colors cursor-pointer"
+          >
+            6. 🧪 Simulador de Fluidos FHP-I
           </button>
           <a
             href="https://www.paypal.com/donate/?business=nelson4ntonio%40gmail.com&currency_code=USD&item_name=Apoyo+Desarrollo+Motor+Determinista+O(1)+%26+Presets"

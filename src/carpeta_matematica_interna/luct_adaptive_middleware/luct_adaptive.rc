@@ -1,0 +1,41 @@
+#include <windows.h>
+
+1 24
+BEGIN
+  "<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>\r\n"
+  "<assembly xmlns=""urn:schemas-microsoft-com:asm.v1"" manifestVersion=""1.0"">\r\n"
+  "  <assemblyIdentity version=""1.0.0.0"" processorArchitecture=""*"" name=""LUCT.AdaptiveMiddleware"" type=""win32""/>\r\n"
+  "  <description>LUCT Acelerador Modular Adaptativo</description>\r\n"
+  "  <dependency>\r\n"
+  "    <dependentAssembly>\r\n"
+  "      <assemblyIdentity type=""win32"" name=""Microsoft.Windows.Common-Controls"" version=""6.0.0.0"" processorArchitecture=""*"" publicKeyToken=""6595b64144ccf1df"" language=""*""/>\r\n"
+  "    </dependentAssembly>\r\n"
+  "  </dependency>\r\n"
+  "</assembly>\r\n"
+END
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "LUCT · Informatica Cinetica (Nelson)"
+      VALUE "FileDescription", "LUCT Acelerador Modular Adaptativo Dual-Channel"
+      VALUE "FileVersion", "1.0.0.0"
+      VALUE "ProductName", "LUCT Adaptive Middleware"
+      VALUE "ProductVersion", "1.0.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

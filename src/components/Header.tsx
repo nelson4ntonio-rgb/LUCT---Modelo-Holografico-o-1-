@@ -21,6 +21,7 @@ import {
   AuditoriaSimetriaGlobal,
 } from '../kernel/luct_engine';
 import {
+  downloadAllLuctBoostBundle,
   downloadAllBciFilesBundle,
   downloadSeparatedFilesSequentially,
   downloadRobloxPlaceRbxlx,
@@ -54,7 +55,8 @@ export type NavTab =
   | 'lab'
   | 'npc_factory'
   | 'npc_dance_t0'
-  | 'armonia_bio';
+  | 'armonia_bio'
+  | 'fhp_fluid';
 
 interface HeaderProps {
   activeTab: NavTab;
@@ -88,10 +90,11 @@ const COMMERCIAL_TABS: { id: NavTab; label: string; badge: string }[] = [
   { id: 'npc_dance_t0', label: '03b. ⚙️ Taller Robótico & Microchips (Arduino / PLC)', badge: 'Chip 11/137' },
   { id: 'armonia_bio', label: '04. 🎧 Apoyo Binaural (Estado 0)', badge: 'Binaural' },
   { id: 'home', label: '05. 📊 Benchmark 1600:1 & Especificaciones', badge: 'Métricas' },
+  { id: 'fhp_fluid', label: '06. 🧪 Simulador de Fluidos FHP-I', badge: 'Programadores' },
 ];
 
 const INTERNAL_MATH_TABS: { id: NavTab; label: string; badge: string }[] = [
-  { id: 'bci_c_vault', label: 'M0. 🧠 Bóveda Descargas (Roblox .RBXLX / .LUAU & BCI C/C++)', badge: 'Roblox + C/C++' },
+  { id: 'bci_c_vault', label: 'M0. 📦 Bóveda Personal (Nuevo → Viejo)', badge: 'Boost/BCI/Roblox' },
   { id: 'tejido', label: 'M1. Matriz 48 Módulos (Hoja Madre)', badge: 'Privado' },
   { id: 'cerebro', label: 'M2. Célula Base Cell9 (9B)', badge: '72 bits' },
   { id: 'ingest', label: 'M3. Pipeline O(1)', badge: '14 Ciclos' },
@@ -256,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="flex flex-col border-b border-cyan-500/30 bg-[#030712]/95 backdrop-blur-md sticky top-0 z-40 shadow-[0_4px_25px_rgba(6,182,212,0.15)] text-cyan-50">
+      <header className="flex flex-col border-b border-cyan-500/30 bg-[#030712]/95 backdrop-blur-md relative lg:sticky lg:top-0 z-40 shadow-[0_4px_25px_rgba(6,182,212,0.15)] text-cyan-50">
       {/* BARRA SUPERIOR HOLOGRÁFICA NEÓN CALIPSO */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-2 w-full max-w-full">
         <div className="flex items-center gap-3 min-w-0">
@@ -434,6 +437,20 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="whitespace-nowrap">5. Benchmark &amp; Productos</span>
           </button>
 
+          {/* 6° SIMULADOR DE FLUIDOS FHP-I (ESPACIO PROGRAMADORES & PRUEBAS BCI) */}
+          <button
+            onClick={() => { setActiveTab('fhp_fluid'); setOpenDropdown(null); }}
+            title="06. Simulador de Fluidos FHP-I en Z7* y Banco de Pruebas BCI para Programadores"
+            className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
+              activeTab === 'fhp_fluid'
+                ? 'bg-sky-400 border-white text-slate-950 font-black shadow-[0_0_15px_rgba(56,189,248,0.6)]'
+                : 'bg-slate-900/90 border-sky-500/50 text-sky-200 hover:border-sky-300 hover:text-white font-bold'
+            }`}
+          >
+            <span className="text-sm">🧪</span>
+            <span className="whitespace-nowrap">Simulador de Fluidos FHP-I</span>
+          </button>
+
           {/* CARPETA PRIVADA EXCLUSIVA PARA EL PROPIETARIO (NELSON) */}
           {isOwnerUser && hasInternalMathFolder && !hideMathFolderInUi && (
             <div className="relative">
@@ -458,52 +475,62 @@ export const Header: React.FC<HeaderProps> = ({
                       🔒 Acceso Exclusivo: {OWNER_EMAIL}
                     </div>
                     <p className="text-slate-400 leading-snug">
-                      Esta carpeta solo es visible dentro de tu espacio privado de trabajo. En el enlace público
-                      compartido ningún visitante puede verla ni abrirla.
+                      Carpeta personal ordenada de <strong>más nuevo → más viejo</strong>. En el enlace público ningún visitante puede verla.
                     </p>
                     <button
                       type="button"
                       onClick={() => {
-                        downloadRobloxPlaceRbxlx();
+                        setActiveTab('bci_c_vault');
+                        setOpenDropdown(null);
                       }}
-                      className="w-full mt-1 px-2.5 py-2 rounded-lg bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-400/60 text-amber-200 font-bold text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>🎮 Descargar Juego Roblox (.RBXLX Directo)</span>
+                      <FolderLock className="w-3 h-3 shrink-0" />
+                      <span>📂 Abrir Bóveda Completa (Orden Cronológico)</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        downloadAllRobloxFilesBundle();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-cyan-950 hover:bg-cyan-900 border border-cyan-400 text-cyan-200 font-bold text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3 h-3 shrink-0" />
-                      <span>📦 Descargar .ZIP Roblox (5 .LUAU + .RBXLX)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        downloadAllBciFilesBundle();
-                      }}
-                      className="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>Descargar .ZIP BCI C/C++ (4 Ficheros)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        downloadSeparatedFilesSequentially();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/50 text-cyan-200 font-bold text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3 h-3 shrink-0" />
-                      <span>Descargar 4 Sueltos (.h, .c, main.c, Makefile)</span>
-                    </button>
-                    <div className="pt-1 border-t border-amber-500/30 space-y-1">
-                      <div className="text-[10px] font-black text-emerald-300 uppercase">
-                        🔬 Validación Posterior Arquitectos (Fase 2 - NDA):
+                    <div className="pt-1 border-t border-slate-700 space-y-1">
+                      <div className="text-[9px] font-black text-sky-300 uppercase">
+                        1. Más Nuevo · LUCT Boost VFS (Win32 GUI + WinFsp)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadAllLuctBoostBundle();
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>⚡ .ZIP LUCT Boost VFS (8 Archivos C99)</span>
+                      </button>
+                    </div>
+                    <div className="pt-1 border-t border-slate-800 space-y-1">
+                      <div className="text-[9px] font-black text-amber-300 uppercase">
+                        2. Reciente · Motor BCI O(1) C99 Sin Ramas
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadAllBciFilesBundle();
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>🧠 .ZIP BCI C99 (4 Ficheros)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadSeparatedFilesSequentially();
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/50 text-cyan-200 font-bold text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3 shrink-0" />
+                        <span>Descargar 4 Sueltos (.h, .c, main.c, Makefile)</span>
+                      </button>
+                    </div>
+                    <div className="pt-1 border-t border-slate-800 space-y-1">
+                      <div className="text-[9px] font-black text-emerald-300 uppercase">
+                        3. Anterior · Validación Arquitectos (Fase 2 - NDA)
                       </div>
                       <div className="grid grid-cols-2 gap-1">
                         <button
@@ -527,6 +554,31 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full px-2 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] cursor-pointer text-center"
                       >
                         📄 Descargar Respuesta al Arquitecto (.MD)
+                      </button>
+                    </div>
+                    <div className="pt-1 border-t border-slate-800 space-y-1">
+                      <div className="text-[9px] font-black text-cyan-300 uppercase">
+                        4. Más Antiguo · Paquete Juego Roblox (.RBXLX / .LUAU)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadRobloxPlaceRbxlx();
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>🎮 Juego Roblox (.RBXLX Directo)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadAllRobloxFilesBundle();
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-cyan-950 hover:bg-cyan-900 border border-cyan-400 text-cyan-200 font-bold text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3 shrink-0" />
+                        <span>📦 .ZIP Roblox (5 .LUAU + .RBXLX)</span>
                       </button>
                     </div>
                   </div>

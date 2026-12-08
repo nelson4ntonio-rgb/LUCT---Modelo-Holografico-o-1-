@@ -1,0 +1,38 @@
+#include <winver.h>
+
+/* ============================================================================
+ * LUCT BOOST VFS - ARCHIVO DE RECURSOS WIN32 (.RC)
+ * ----------------------------------------------------------------------------
+ * Define metadatos de version de Windows (LUCT_Boost.exe) sin dependencias
+ * de archivos binarios .ico externos (el icono vectorial 32x32 ARGB se
+ * sintetiza en RAM mediante CreateIconIndirect en luct_boost_gui.c).
+ * ============================================================================ */
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0x0L
+FILEOS          VOS__WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "0C0A04B0"
+        BEGIN
+            VALUE "CompanyName",      "Nelson Antonio - Proyecto LUCT\0"
+            VALUE "FileDescription",  "LUCT Boost VFS - Acelerador de Almacenamiento Posicional\0"
+            VALUE "FileVersion",      "1.0.0.0\0"
+            VALUE "InternalName",     "LUCT_Boost\0"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 Nelson Antonio\0"
+            VALUE "OriginalFilename", "LUCT_Boost.exe\0"
+            VALUE "ProductName",      "LUCT Boost VFS\0"
+            VALUE "ProductVersion",   "1.0.0.0\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0C0A, 1200
+    END
+END

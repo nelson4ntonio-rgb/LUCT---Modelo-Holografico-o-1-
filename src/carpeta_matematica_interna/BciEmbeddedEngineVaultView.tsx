@@ -33,6 +33,33 @@ import validacionImuPyRaw from './validacion_arquitectos_imu/eywa1412_validacion
 import validacionImuCRaw from './validacion_arquitectos_imu/eywa1412_validacion_imu.c?raw';
 import validacionImuMdRaw from './validacion_arquitectos_imu/RESPUESTA_TECNICA_ARQUITECTO_FASE2.md?raw';
 
+import boostCellHeaderRaw from './luct_boost_vfs/luct_boost_cell.h?raw';
+import boostEngineRaw from './luct_boost_vfs/luct_boost_engine.c?raw';
+import boostWinVfsRaw from './luct_boost_vfs/luct_win_vfs_bridge.c?raw';
+import boostGuiRaw from './luct_boost_vfs/luct_boost_gui.c?raw';
+import boostRcRaw from './luct_boost_vfs/luct_boost.rc?raw';
+import boostMainRaw from './luct_boost_vfs/main.c?raw';
+import boostMakefileRaw from './luct_boost_vfs/Makefile?raw';
+import boostReadmeRaw from './luct_boost_vfs/README_EMPAQUETADO_WINDOWS.txt?raw';
+
+import cel9CoreHeaderRaw from './luct_cellular_vault/luct_cell_core.h?raw';
+import cel9CoreImplRaw from './luct_cellular_vault/luct_cell_core.c?raw';
+import cel9CliRaw from './luct_cellular_vault/luct_celula9_cli.c?raw';
+import cel9GuiRaw from './luct_cellular_vault/luct_celula9_gui.c?raw';
+import cel9RcRaw from './luct_cellular_vault/luct_celula9.rc?raw';
+import cel9MakefileRaw from './luct_cellular_vault/Makefile?raw';
+import cel9ReadmeRaw from './luct_cellular_vault/README_WINDOWS_CELULA9.txt?raw';
+
+import mwCoreHeaderRaw from './luct_adaptive_middleware/luct_mw_core.h?raw';
+import mwCoreImplRaw from './luct_adaptive_middleware/luct_mw_core.c?raw';
+import mwWinActuatorHRaw from './luct_adaptive_middleware/luct_win_actuator.h?raw';
+import mwWinActuatorCRaw from './luct_adaptive_middleware/luct_win_actuator.c?raw';
+import mwCliRaw from './luct_adaptive_middleware/luct_adaptive_cli.c?raw';
+import mwGuiRaw from './luct_adaptive_middleware/luct_adaptive_gui.c?raw';
+import mwRcRaw from './luct_adaptive_middleware/luct_adaptive.rc?raw';
+import mwMakefileRaw from './luct_adaptive_middleware/Makefile?raw';
+import mwReadmeRaw from './luct_adaptive_middleware/README_WINDOWS_LUCT.txt?raw';
+
 export const PRIVATE_ARCHITECT_VALIDATION_FILES = {
   'eywa1412_validacion_imu.py': validacionImuPyRaw,
   'eywa1412_validacion_imu.c': validacionImuCRaw,
@@ -62,6 +89,45 @@ export const BCI_C_FILES = {
 } as const;
 
 export type BciFileKey = keyof typeof BCI_C_FILES;
+
+export const LUCT_BOOST_VFS_FILES = {
+  'luct_boost_cell.h': boostCellHeaderRaw,
+  'luct_boost_engine.c': boostEngineRaw,
+  'luct_win_vfs_bridge.c': boostWinVfsRaw,
+  'luct_boost_gui.c': boostGuiRaw,
+  'luct_boost.rc': boostRcRaw,
+  'main.c': boostMainRaw,
+  'Makefile': boostMakefileRaw,
+  'README_EMPAQUETADO_WINDOWS.txt': boostReadmeRaw,
+} as const;
+
+export type LuctBoostFileKey = keyof typeof LUCT_BOOST_VFS_FILES;
+
+export const LUCT_CELULA9_FILES = {
+  'luct_cell_core.h': cel9CoreHeaderRaw,
+  'luct_cell_core.c': cel9CoreImplRaw,
+  'luct_celula9_cli.c': cel9CliRaw,
+  'luct_celula9_gui.c': cel9GuiRaw,
+  'luct_celula9.rc': cel9RcRaw,
+  'Makefile': cel9MakefileRaw,
+  'README_WINDOWS_CELULA9.txt': cel9ReadmeRaw,
+} as const;
+
+export type LuctCelula9FileKey = keyof typeof LUCT_CELULA9_FILES;
+
+export const LUCT_ADAPTIVE_MW_FILES = {
+  'luct_mw_core.h': mwCoreHeaderRaw,
+  'luct_mw_core.c': mwCoreImplRaw,
+  'luct_win_actuator.h': mwWinActuatorHRaw,
+  'luct_win_actuator.c': mwWinActuatorCRaw,
+  'luct_adaptive_cli.c': mwCliRaw,
+  'luct_adaptive_gui.c': mwGuiRaw,
+  'luct_adaptive.rc': mwRcRaw,
+  'Makefile': mwMakefileRaw,
+  'README_WINDOWS_LUCT.txt': mwReadmeRaw,
+} as const;
+
+export type LuctAdaptiveMwFileKey = keyof typeof LUCT_ADAPTIVE_MW_FILES;
 
 function escapeCdata(code: string): string {
   return code.replace(/\]\]>/g, ']]]]><![CDATA[>');
@@ -327,6 +393,60 @@ export function downloadAllRobloxFilesBundle() {
   );
 }
 
+export function downloadSingleLuctBoostFile(filename: LuctBoostFileKey) {
+  const content = LUCT_BOOST_VFS_FILES[filename];
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function downloadAllLuctBoostBundle() {
+  createAndDownloadZipFromMap(
+    LUCT_BOOST_VFS_FILES as unknown as Record<string, string>,
+    'luct_boost_vfs_windows_c99.zip'
+  );
+}
+
+export function downloadSingleLuctCelula9File(filename: LuctCelula9FileKey) {
+  const content = LUCT_CELULA9_FILES[filename];
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function downloadAllLuctCelula9Bundle() {
+  createAndDownloadZipFromMap(
+    LUCT_CELULA9_FILES as unknown as Record<string, string>,
+    'LUCT_Celula9_Automata_Windows_C99.zip'
+  );
+}
+
+export function downloadSingleLuctAdaptiveFile(filename: LuctAdaptiveMwFileKey) {
+  const content = LUCT_ADAPTIVE_MW_FILES[filename];
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function downloadAllLuctAdaptiveBundle() {
+  createAndDownloadZipFromMap(
+    LUCT_ADAPTIVE_MW_FILES as unknown as Record<string, string>,
+    'LUCT_Acelerador_Adaptativo_Windows_C99.zip'
+  );
+}
+
 // Tablas ROM idénticas a luct_bci_engine.c (aritmética entera pura sin ramas)
 const ROM_COLLAR_NEXT_STATE = [0, 3, 6, 2, 5, 1, 4] as const;
 const ROM_CINTA_142857_BY_REM7 = [0, 1, 2, 4, 5, 7, 8] as const;
@@ -458,6 +578,9 @@ function decodePhaseO1(signalPos: number) {
 
 export const BciEmbeddedEngineVaultView: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<BciFileKey>('luct_bci_engine.h');
+  const [selectedBoostFile, setSelectedBoostFile] = useState<LuctBoostFileKey>('luct_boost_cell.h');
+  const [selectedMwFile, setSelectedMwFile] = useState<LuctAdaptiveMwFileKey>('luct_mw_core.h');
+  const [selectedCel9File, setSelectedCel9File] = useState<LuctCelula9FileKey>('luct_cell_core.h');
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [customTestStep, setCustomTestStep] = useState<number>(1001);
   const [customChannelVal, setCustomChannelVal] = useState<number>(505);
@@ -561,67 +684,203 @@ export const BciEmbeddedEngineVaultView: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* ═══════════════════════════════════════════════════════════════════════════
-          BÓVEDA PRIVADA DE VALIDACIÓN POSTERIOR PARA ARQUITECTOS (FASE 2 - BAJO NDA)
-          Contiene los archivos con el divisor real y el caso Sensor IMU -> ESC PWM
+          ÍNDICE CRONOLÓGICO RÁPIDO (MÁS NUEVO AL INICIO → MÁS VIEJO AL FINAL)
          ═══════════════════════════════════════════════════════════════════════════ */}
-      <div className="rounded-2xl bg-slate-950 border-2 border-emerald-400 p-6 text-slate-100 shadow-2xl space-y-4 font-mono">
+      <div className="rounded-2xl bg-slate-950/95 border border-amber-500/50 p-4 text-slate-100 shadow-lg font-mono flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="text-xs">
+          <span className="text-amber-300 font-black uppercase">
+            📂 Carpeta Personal · Orden Cronológico (Más Nuevo → Más Viejo)
+          </span>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            Todos tus paquetes descargables centralizados aquí arriba, sin tener que buscarlos por la página.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+          <a
+            href="#sec-adaptive"
+            className="px-2.5 py-1.5 rounded-lg bg-teal-500/25 border border-teal-400 text-teal-200 hover:bg-teal-500/35"
+          >
+            1. Más Nuevo: ⚡ LUCT Acelerador Adaptativo (1 Clic)
+          </a>
+          <a
+            href="#sec-celula9"
+            className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400 text-emerald-200 hover:bg-emerald-500/30"
+          >
+            2. Anterior: 🧬 LUCT Célula 9 (C99)
+          </a>
+          <a
+            href="#sec-boost"
+            className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400 text-sky-200 hover:bg-sky-500/30"
+          >
+            3. LUCT Boost VFS (WinFsp)
+          </a>
+          <a
+            href="#sec-bci"
+            className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-200 hover:bg-amber-500/30"
+          >
+            4. Motor BCI C99
+          </a>
+          <a
+            href="#sec-nda"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700"
+          >
+            5. Validación NDA
+          </a>
+          <a
+            href="#sec-roblox"
+            className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-200 hover:bg-cyan-500/30"
+          >
+            6. Más Viejo: 🎮 Roblox (.RBXLX)
+          </a>
+        </div>
+      </div>
+
+      {/* ═══════════════════════════════════════════════════════════════════════════
+          1. MÁS NUEVO: LUCT ADAPTIVE MIDDLEWARE (1 CLIC · TELEMETRÍA · ANILLOS 4032 / 36288)
+         ═══════════════════════════════════════════════════════════════════════════ */}
+      <div id="sec-adaptive" className="rounded-2xl bg-slate-950 border-2 border-teal-400 p-6 text-slate-100 shadow-2xl space-y-4 font-mono">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5 max-w-3xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300 text-xs font-bold">
-              <FolderLock className="w-3.5 h-3.5" />
-              <span>CARPETA PRIVADA DE VALIDACIÓN POSTERIOR · EYWA 1412 — PROYECTO LUCT</span>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/20 border border-teal-400 text-teal-300 text-xs font-bold">
+              <Activity className="w-3.5 h-3.5" />
+              <span>1. MÁS NUEVO · WINDOWS C99 DUAL-CHANNEL · 1 CLIC (SIN ELEGIR CARPETAS)</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              🔒 Archivos Privados de Validación para Arquitectos (Extracción Posicional Real sin B=8−A + Caso Sensor IMU → ESC PWM)
+              ⚡ LUCT Acelerador Modular Adaptativo (Anillos 4032 / 36288 + Telemetría Real)
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              [Base decimal] Estos 3 archivos están guardados exclusivamente dentro de <code>src/carpeta_matematica_interna/validacion_arquitectos_imu/</code> y <strong>NO aparecen en la página pública</strong>. En la página pública solo se muestra el Dossier comercial; aquí tienes los scripts con la división estructural real (<code>Q = ⌊(n × 10⁸) ÷ 1011⌋</code> y <code>10,001,001</code>), la prueba de falsabilidad (<code>K = 1012</code>) y la traza completa desde un sensor IMU (MPU-6050) hasta los pulsos PWM de los motores ESC para entregarlos en la validación posterior bajo NDA.
+              [Base decimal] Middleware en <strong>C99 puro</strong> (sin WinFsp ni discos virtuales) con detección automática de hardware (gama baja, media o alta; HDD vs SSD/NVMe) y de juego activo. Canal 1 indexa activos mediante células de <strong>9 bytes</strong> y paso coprimo <strong>+5</strong> en anillos <strong>4032</strong> (L1) y <strong>36288</strong> (L2); Canal 2 eleva prioridad CPU/E/S y precalienta caché RAM del kernel midiendo latencia real Antes/Después. Incluye botón único <code>ENCENDER LUCT</code>, <strong>registro ciego automático Pre / Encendido / Post</strong> con botón <code>Exportar Log .TXT</code> (cuadro comparativo global y por aplicación) y botón PayPal hacia <code>nelson4ntonio@gmail.com</code>.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => downloadPrivateArchitectValidationFile('eywa1412_validacion_imu.py')}
-              className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer shadow-lg"
+              onClick={downloadAllLuctAdaptiveBundle}
+              className="px-4 py-3 rounded-xl bg-gradient-to-r from-teal-400 to-emerald-400 hover:from-teal-300 hover:to-emerald-300 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg cursor-pointer"
             >
-              <Download className="w-4 h-4" />
-              <span>🐍 Descargar Validación (.PY)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => downloadPrivateArchitectValidationFile('eywa1412_validacion_imu.c')}
-              className="px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer shadow-lg"
-            >
-              <Download className="w-4 h-4" />
-              <span>⚙️ Descargar Validación (.C99)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => downloadPrivateArchitectValidationFile('RESPUESTA_TECNICA_ARQUITECTO_FASE2.md')}
-              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer shadow-lg"
-            >
-              <Download className="w-4 h-4" />
-              <span>📄 Respuesta al Arquitecto (.MD)</span>
+              <Archive className="w-4 h-4" />
+              <span>Descargar .ZIP LUCT Acelerador (9 Archivos)</span>
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t border-slate-800 text-xs">
-          {(Object.keys(PRIVATE_ARCHITECT_VALIDATION_FILES) as ArchitectValidationFileKey[]).map((fKey) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-3 border-t border-slate-800 text-xs">
+          {(Object.keys(LUCT_ADAPTIVE_MW_FILES) as LuctAdaptiveMwFileKey[]).map((mKey) => (
             <div
-              key={fKey}
-              className="p-3 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2"
+              key={mKey}
+              className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                selectedMwFile === mKey
+                  ? 'bg-teal-950/60 border-teal-400'
+                  : 'bg-slate-900 border-slate-800'
+              }`}
             >
-              <div className="min-w-0">
-                <div className="font-bold text-emerald-300 truncate">{fKey}</div>
-                <div className="text-[10px] text-slate-400">
-                  {PRIVATE_ARCHITECT_VALIDATION_FILES[fKey].split('\n').length} líneas · Privado
-                </div>
-              </div>
               <button
                 type="button"
-                onClick={() => downloadPrivateArchitectValidationFile(fKey)}
+                onClick={() => setSelectedMwFile(mKey)}
+                className="min-w-0 text-left cursor-pointer"
+              >
+                <div className="font-bold text-teal-300 hover:underline truncate">{mKey}</div>
+                <div className="text-[10px] text-slate-400">
+                  {LUCT_ADAPTIVE_MW_FILES[mKey].split('\n').length} líneas · Click para ver
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadSingleLuctAdaptiveFile(mKey)}
+                className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Bajar</span>
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-2 bg-slate-950 border-b border-slate-800 text-xs">
+            <span className="text-teal-300 font-bold">{selectedMwFile}</span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(LUCT_ADAPTIVE_MW_FILES[selectedMwFile]);
+                setCopiedFile(selectedMwFile);
+                setTimeout(() => setCopiedFile(null), 2000);
+              }}
+              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 cursor-pointer"
+            >
+              {copiedFile === selectedMwFile ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">Copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar código</span>
+                </>
+              )}
+            </button>
+          </div>
+          <pre className="p-3.5 text-[11px] text-teal-100 overflow-x-auto max-h-[320px] leading-relaxed select-all">
+            <code>{LUCT_ADAPTIVE_MW_FILES[selectedMwFile]}</code>
+          </pre>
+        </div>
+      </div>
+
+      {/* ═══════════════════════════════════════════════════════════════════════════
+          2. ANTERIOR: LUCT CÉLULA 9 — AUTÓMATA CELULAR BINARIO (SIN WINFSP)
+         ═══════════════════════════════════════════════════════════════════════════ */}
+      <div id="sec-celula9" className="rounded-2xl bg-slate-950 border-2 border-emerald-400 p-6 text-slate-100 shadow-2xl space-y-4 font-mono">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300 text-xs font-bold">
+              <Cpu className="w-3.5 h-3.5" />
+              <span>2. ANTERIOR · WINDOWS / LINUX C99 · CERO DRIVERS NI WINFSP</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              🧬 LUCT Célula 9 — Autómata Celular de Bloques Binarios (3 Nodos + Célula 9)
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              [Base decimal] Une el kernel de <strong>9 bytes</strong> (reloj de periodo <strong>1792</strong>) con la biyección quiral <strong>ℤ₇*</strong> (<strong>64</strong> estados invertibles, conservación exacta <strong>T0</strong>) y empaquetado <strong>3 bytes ↔ 4 paquetes de 6 canales</strong> en contenedor <code>.luct9</code>. Compila en Windows con un solo <code>make</code> hacia <code>LUCT_Celula9.exe</code> (GUI con hilo separado y Puente Named Pipe) y <code>luct_celula9_cli.exe</code> sin dependencias externas.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={downloadAllLuctCelula9Bundle}
+              className="px-4 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg cursor-pointer"
+            >
+              <Archive className="w-4 h-4" />
+              <span>Descargar .ZIP LUCT Célula 9 (7 Archivos)</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-3 border-t border-slate-800 text-xs">
+          {(Object.keys(LUCT_CELULA9_FILES) as LuctCelula9FileKey[]).map((cKey) => (
+            <div
+              key={cKey}
+              className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                selectedCel9File === cKey
+                  ? 'bg-emerald-950/60 border-emerald-400'
+                  : 'bg-slate-900 border-slate-800'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedCel9File(cKey)}
+                className="min-w-0 text-left cursor-pointer"
+              >
+                <div className="font-bold text-emerald-300 hover:underline truncate">{cKey}</div>
+                <div className="text-[10px] text-slate-400">
+                  {LUCT_CELULA9_FILES[cKey].split('\n').length} líneas · Click para ver
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadSingleLuctCelula9File(cKey)}
                 className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -630,84 +889,140 @@ export const BciEmbeddedEngineVaultView: React.FC = () => {
             </div>
           ))}
         </div>
+
+        <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-2 bg-slate-950 border-b border-slate-800 text-xs">
+            <span className="text-emerald-300 font-bold">{selectedCel9File}</span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(LUCT_CELULA9_FILES[selectedCel9File]);
+                setCopiedFile(selectedCel9File);
+                setTimeout(() => setCopiedFile(null), 2000);
+              }}
+              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 cursor-pointer"
+            >
+              {copiedFile === selectedCel9File ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">Copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar código</span>
+                </>
+              )}
+            </button>
+          </div>
+          <pre className="p-3.5 text-[11px] text-emerald-100 overflow-x-auto max-h-[320px] leading-relaxed select-all">
+            <code>{LUCT_CELULA9_FILES[selectedCel9File]}</code>
+          </pre>
+        </div>
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════════════
-          BÓVEDA DE ARCHIVOS DEL JUEGO DE ROBLOX (MUNDO .RBXLX + 5 ARCHIVOS .LUAU)
+          2. ANTERIOR: LUCT BOOST VFS (INFORME B + OPCIÓN A + WIN32 GUI & TRAY)
          ═══════════════════════════════════════════════════════════════════════════ */}
-      <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-[#071527] to-slate-950 border-2 border-cyan-400 p-6 text-slate-100 shadow-2xl space-y-4">
+      <div id="sec-boost" className="rounded-2xl bg-slate-950 border-2 border-sky-400 p-6 text-slate-100 shadow-2xl space-y-4 font-mono">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5 max-w-3xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-300 text-xs font-mono font-bold">
-              <FolderLock className="w-3.5 h-3.5" />
-              <span>PAQUETE DESCARGABLE PARA ROBLOX STUDIO · nelson4ntonio@gmail.com</span>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400 text-sky-300 text-xs font-bold">
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>2. ANTERIOR · WINDOWS / C99 · OPCION A (1024 SRWLOCK + WIN32 GUI)</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black font-mono text-white tracking-tight">
-              🎮 Paquete de Archivos Luau &amp; Mundo Completo (.RBXLX): Ciudad Celular, Forja 3D Volumétrica y Disparo Tetris
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              ⚡ LUCT Boost VFS — Opción A + Win32 GUI &amp; System Tray (8 Archivos Listos para Compilar &lt; 500 KB)
             </h2>
-            <p className="text-xs sm:text-sm text-slate-300 font-mono leading-relaxed">
-              Incluye el archivo <strong><code>LUCT_Juego_Completo_Ciudad_Forja3D_Tetris.rbxlx</code></strong> (para hacer doble clic, abrir directo en Roblox Studio y presionar Play <code>F5</code>) y los <strong>5 ficheros <code>.luau</code> separados</strong> con: 1) Bloques que al 1° impacto se subdividen en 4 sub-cubos y del 2° al 5° impacto se moldean o destruyen, 2) Proyectiles visibles tipo Tetris en vuelo, 3) Forja 3D píxel por píxel en 3 capas de volumen + 3 Sockets de Poder (Crítico 2x1, Dash -35%, Sombra +45%) + Persistencia <code>DataStoreService</code>, y 4) Ciudad Central con NPCs Cognitivos (<code>mod 7</code> y <em>Aggro</em>).
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              [Base decimal] Incluye el núcleo celular de <strong>9 bytes</strong>, superpáginas de <strong>1 MiB</strong>, <strong>1024</strong> franjas <code>SRWLOCK</code>, cobertura <code>WinFsp</code> completa y el panel nativo <strong>Win32 GUI</strong> oscuro (<code>luct_boost_gui.c</code> + <code>luct_boost.rc</code>) con bandeja del sistema (<strong>0.0%</strong> CPU al ocultar), temporizador de <strong>500 ms</strong>, barra de bypass %, ahorro en MB y botón PayPal hacia <code>nelson4ntonio@gmail.com</code>.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={downloadRobloxPlaceRbxlx}
-              className="px-4 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 font-mono font-black text-xs sm:text-sm flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.45)] cursor-pointer"
-              title="Descarga el mundo completo .RBXLX listo para abrir en Roblox Studio y pulsar Play (F5)"
-            >
-              <Download className="w-4 h-4" />
-              <span>1. Descargar Mundo Completo (.RBXLX — Abrir y Jugar)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={downloadAllRobloxFilesBundle}
-              className="px-4 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg cursor-pointer"
-              title="Descarga un archivo .ZIP con el .RBXLX más los 5 archivos .LUAU separados y el LEEME.txt"
+              onClick={downloadAllLuctBoostBundle}
+              className="px-4 py-3 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg cursor-pointer"
             >
               <Archive className="w-4 h-4" />
-              <span>2. Descargar .ZIP (5 Archivos .LUAU + .RBXLX)</span>
+              <span>Descargar .ZIP LUCT Boost (8 Archivos)</span>
             </button>
           </div>
         </div>
 
-        {/* Lista de los 7 archivos físicos de Roblox para descarga individual */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-3 border-t border-slate-800 font-mono">
-          {(Object.keys(ROBLOX_GAME_FILES) as RobloxFileKey[]).map((rName) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-3 border-t border-slate-800 text-xs">
+          {(Object.keys(LUCT_BOOST_VFS_FILES) as LuctBoostFileKey[]).map((bKey) => (
             <div
-              key={rName}
-              className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2"
+              key={bKey}
+              className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                selectedBoostFile === bKey
+                  ? 'bg-sky-950/60 border-sky-400'
+                  : 'bg-slate-900 border-slate-800'
+              }`}
             >
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-cyan-300 truncate" title={rName}>
-                  {rName}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  {ROBLOX_GAME_FILES[rName].split('\n').length} líneas
-                </div>
-              </div>
               <button
                 type="button"
-                onClick={() => downloadSingleRobloxFile(rName)}
-                className="px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                onClick={() => setSelectedBoostFile(bKey)}
+                className="min-w-0 text-left cursor-pointer"
+              >
+                <div className="font-bold text-sky-300 hover:underline truncate">{bKey}</div>
+                <div className="text-[10px] text-slate-400">
+                  {LUCT_BOOST_VFS_FILES[bKey].split('\n').length} líneas · Click para ver
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadSingleLuctBoostFile(bKey)}
+                className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Descargar</span>
+                <span>Bajar</span>
               </button>
             </div>
           ))}
         </div>
+
+        <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-2 bg-slate-950 border-b border-slate-800 text-xs">
+            <span className="text-sky-300 font-bold">{selectedBoostFile}</span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(LUCT_BOOST_VFS_FILES[selectedBoostFile]);
+                setCopiedFile(selectedBoostFile);
+                setTimeout(() => setCopiedFile(null), 2000);
+              }}
+              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 cursor-pointer"
+            >
+              {copiedFile === selectedBoostFile ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">Copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar código</span>
+                </>
+              )}
+            </button>
+          </div>
+          <pre className="p-3.5 text-[11px] text-sky-100 overflow-x-auto max-h-[320px] leading-relaxed select-all">
+            <code>{LUCT_BOOST_VFS_FILES[selectedBoostFile]}</code>
+          </pre>
+        </div>
       </div>
 
-      {/* ENCABEZADO DE BÓVEDA PRIVADA C/C++ */}
-      <div className="rounded-2xl bg-slate-950 border-2 border-amber-500/80 p-6 text-slate-100 shadow-2xl">
+      {/* ═══════════════════════════════════════════════════════════════════════════
+          2. RECIENTE: MOTOR BCI O(1) EN C99 SIN RAMAS + VISOR + SIMULADOR DMA
+         ═══════════════════════════════════════════════════════════════════════════ */}
+      <div id="sec-bci" className="rounded-2xl bg-slate-950 border-2 border-amber-500/80 p-6 text-slate-100 shadow-2xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-300 text-xs font-mono font-bold">
               <FolderLock className="w-3.5 h-3.5" />
-              <span>CARPETA PRIVADA EXCLUSIVA · nelson4ntonio@gmail.com</span>
+              <span>2. RECIENTE · MOTOR BCI C99 SIN RAMAS · nelson4ntonio@gmail.com</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black font-mono text-white tracking-tight">
               M0. 🧠 Motor BCI O(1) en C99 Sin Ramas (STM32 / ESP32 / Nordic / AVR)
@@ -1042,6 +1357,146 @@ export const BciEmbeddedEngineVaultView: React.FC = () => {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* ═══════════════════════════════════════════════════════════════════════════
+          3. ANTERIOR: BÓVEDA PRIVADA DE VALIDACIÓN POSTERIOR PARA ARQUITECTOS (FASE 2 - NDA)
+         ═══════════════════════════════════════════════════════════════════════════ */}
+      <div id="sec-nda" className="rounded-2xl bg-slate-950 border-2 border-emerald-400 p-6 text-slate-100 shadow-2xl space-y-4 font-mono">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300 text-xs font-bold">
+              <FolderLock className="w-3.5 h-3.5" />
+              <span>3. ANTERIOR · VALIDACIÓN POSTERIOR NDA · EYWA 1412 — PROYECTO LUCT</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              🔒 Archivos Privados de Validación para Arquitectos (Extracción Posicional Real sin B=8−A + Caso Sensor IMU → ESC PWM)
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              [Base decimal] Estos 3 archivos están guardados exclusivamente dentro de <code>src/carpeta_matematica_interna/validacion_arquitectos_imu/</code> y <strong>NO aparecen en la página pública</strong>. En la página pública solo se muestra el Dossier comercial; aquí tienes los scripts con la división estructural real (<code>Q = ⌊(n × 10⁸) ÷ 1011⌋</code> y <code>10,001,001</code>), la prueba de falsabilidad (<code>K = 1012</code>) y la traza completa desde un sensor IMU (MPU-6050) hasta los pulsos PWM de los motores ESC para entregarlos en la validación posterior bajo NDA.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => downloadPrivateArchitectValidationFile('eywa1412_validacion_imu.py')}
+              className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer shadow-lg"
+            >
+              <Download className="w-4 h-4" />
+              <span>🐍 Descargar Validación (.PY)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadPrivateArchitectValidationFile('eywa1412_validacion_imu.c')}
+              className="px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer shadow-lg"
+            >
+              <Download className="w-4 h-4" />
+              <span>⚙️ Descargar Validación (.C99)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadPrivateArchitectValidationFile('RESPUESTA_TECNICA_ARQUITECTO_FASE2.md')}
+              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer shadow-lg"
+            >
+              <Download className="w-4 h-4" />
+              <span>📄 Respuesta al Arquitecto (.MD)</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t border-slate-800 text-xs">
+          {(Object.keys(PRIVATE_ARCHITECT_VALIDATION_FILES) as ArchitectValidationFileKey[]).map((fKey) => (
+            <div
+              key={fKey}
+              className="p-3 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <div className="font-bold text-emerald-300 truncate">{fKey}</div>
+                <div className="text-[10px] text-slate-400">
+                  {PRIVATE_ARCHITECT_VALIDATION_FILES[fKey].split('\n').length} líneas · Privado
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => downloadPrivateArchitectValidationFile(fKey)}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Bajar</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ═══════════════════════════════════════════════════════════════════════════
+          4. MÁS ANTIGUO: BÓVEDA DE ARCHIVOS DEL JUEGO DE ROBLOX (.RBXLX + 5 .LUAU)
+         ═══════════════════════════════════════════════════════════════════════════ */}
+      <div id="sec-roblox" className="rounded-2xl bg-gradient-to-r from-slate-950 via-[#071527] to-slate-950 border-2 border-cyan-400 p-6 text-slate-100 shadow-2xl space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-300 text-xs font-mono font-bold">
+              <FolderLock className="w-3.5 h-3.5" />
+              <span>4. MÁS ANTIGUO · ROBLOX STUDIO · nelson4ntonio@gmail.com</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black font-mono text-white tracking-tight">
+              🎮 Paquete de Archivos Luau &amp; Mundo Completo (.RBXLX): Ciudad Celular, Forja 3D Volumétrica y Disparo Tetris
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 font-mono leading-relaxed">
+              Incluye el archivo <strong><code>LUCT_Juego_Completo_Ciudad_Forja3D_Tetris.rbxlx</code></strong> (para hacer doble clic, abrir directo en Roblox Studio y presionar Play <code>F5</code>) y los <strong>5 ficheros <code>.luau</code> separados</strong> con: 1) Bloques que al 1° impacto se subdividen en 4 sub-cubos y del 2° al 5° impacto se moldean o destruyen, 2) Proyectiles visibles tipo Tetris en vuelo, 3) Forja 3D píxel por píxel en 3 capas de volumen + 3 Sockets de Poder (Crítico 2x1, Dash -35%, Sombra +45%) + Persistencia <code>DataStoreService</code>, y 4) Ciudad Central con NPCs Cognitivos (<code>mod 7</code> y <em>Aggro</em>).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={downloadRobloxPlaceRbxlx}
+              className="px-4 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 font-mono font-black text-xs sm:text-sm flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.45)] cursor-pointer"
+              title="Descarga el mundo completo .RBXLX listo para abrir en Roblox Studio y pulsar Play (F5)"
+            >
+              <Download className="w-4 h-4" />
+              <span>1. Descargar Mundo Completo (.RBXLX — Abrir y Jugar)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={downloadAllRobloxFilesBundle}
+              className="px-4 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg cursor-pointer"
+              title="Descarga un archivo .ZIP con el .RBXLX más los 5 archivos .LUAU separados y el LEEME.txt"
+            >
+              <Archive className="w-4 h-4" />
+              <span>2. Descargar .ZIP (5 Archivos .LUAU + .RBXLX)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Lista de los 7 archivos físicos de Roblox para descarga individual */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-3 border-t border-slate-800 font-mono">
+          {(Object.keys(ROBLOX_GAME_FILES) as RobloxFileKey[]).map((rName) => (
+            <div
+              key={rName}
+              className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-cyan-300 truncate" title={rName}>
+                  {rName}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {ROBLOX_GAME_FILES[rName].split('\n').length} líneas
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => downloadSingleRobloxFile(rName)}
+                className="px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Descargar</span>
+              </button>
+            </div>
+          ))}
         </div>
       </div>
     </div>

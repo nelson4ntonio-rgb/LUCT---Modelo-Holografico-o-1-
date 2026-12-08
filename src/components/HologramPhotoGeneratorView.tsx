@@ -79,13 +79,18 @@ import {
   HOLOGRAM_MENU_PROGRAM_CELLS,
   evaluateHologramSymbioticPageCells,
   HologramProgramCellDescriptor,
-  SharedVramTierMB,
-  SharedVramPoolStats,
-  configureSharedVramPoolMB,
-  getSharedVramPoolStats,
-  resetSharedVramPoolFrame,
-  rentSharedVramFloat32,
 } from '../kernel/luct_mother_cell_engine';
+import {
+  LuctFlatVoxelBuffer,
+  LuctFlatMemoryStats,
+  LuctCellLayoutMode,
+  createLuctFlatVoxelBuffer,
+  writeLuctCellInt,
+  readLuctCellZInt,
+  luctSmoothDepthInteger3x3,
+  luctStepBufferBranchless,
+  computeLuctFlatMemoryStats,
+} from '../kernel/luct_cell9b_flat_engine';
 
 export interface HologramPhotoGeneratorViewProps {
   editingActorId?: string | null;
@@ -2349,26 +2354,18 @@ export const HologramPhotoGeneratorView: React.FC<
   const blacksmithMoldApexZRef = useRef<number>(blacksmithMoldApexZ);
   blacksmithMoldApexZRef.current = blacksmithMoldApexZ;
 
-  // Estadísticas del modelo activo, Pool de Memoria Compartida VRAM/RAM y telemetría simbiótica en tiempo real
+  // Estadísticas del modelo activo, Búfer Plano 9B LUCT y telemetría simbiótica en tiempo real
   const [activePixelCount, setActivePixelCount] = useState<number>(0);
   const [erasedPixelCount, setErasedPixelCount] = useState<number>(0);
   const [buildTimeMs, setBuildTimeMs] = useState<number>(0);
   const [liveFps] = useState<number>(60);
   const fpsBadgeDomRef = useRef<HTMLSpanElement | null>(null);
-  const [vramTierMB, setVramTierMB] = useState<SharedVramTierMB>(32);
-  const [vramPoolStats, setVramPoolStats] = useState<SharedVramPoolStats>(() =>
-    getSharedVramPoolStats()
+  const [flatMemoryStats, setFlatMemoryStats] = useState<LuctFlatMemoryStats>(() =>
+    computeLuctFlatMemoryStats(0, 'cap4_u8')
   );
   const [showSymbioticCellInspector, setShowSymbioticCellInspector] =
     useState<boolean>(false);
   const needsRenderRef = useRef<boolean>(true);
-
-  const handleSelectVramTier = useCallback((tier: SharedVramTierMB) => {
-    setVramTierMB(tier);
-    const stats = configureSharedVramPoolMB(tier);
-    setVramPoolStats(stats);
-    needsRenderRef.current = true;
-  }, []);
 
   // Menú Flotante Desprendible (Pop-up de Células) con Movimiento, Escala/Tamaño y Grilla 3×3 (Celda 1..9)
   const [isMenuDetached, setIsMenuDetached] = useState<boolean>(false);
@@ -2527,6 +2524,7 @@ export const HologramPhotoGeneratorView: React.FC<
         restPositions: Float32Array; // posiciones base antes de aplicar deformación del Exoesqueleto
         exoDeformedPositions: Float32Array; // posiciones tras aplicar el Exoesqueleto (base para Esferas de Recuerdo)
         baseColors: Float32Array; // colores RGB originales para restaurar o resaltar selección/protección en vivo
+        luctFlatBuffer?: LuctFlatVoxelBuffer; // Búfer plano contiguo único de 9 bytes/vóxel (Cap. 4 / Cap. 1)
         geometry: THREE.BufferGeometry;
         mirrorGeometry?: THREE.BufferGeometry | null;
         synapticGridGeometry: THREE.BufferGeometry; // Búfer O(1) pre-indexado (w*h) para trazos en aire vacío
@@ -4306,8 +4304,6 @@ export const HologramPhotoGeneratorView: React.FC<
     shaderMaterialsRef.current.forEach((m) => m.dispose());
     shaderMaterialsRef.current = [];
     layerRuntimeMapRef.current = {};
-    // Reiniciar el cursor del Pool de Memoria Compartida VRAM/RAM (0 pausas de Garbage Collector)
-    resetSharedVramPoolFrame();
 
     const w = resolution;
     const h = resolution;
@@ -4317,30 +4313,16 @@ export const HologramPhotoGeneratorView: React.FC<
     const ctx = tempCanvas.getContext('2d');
     if (!ctx) return;
 
-    const totalMatrixSum = Math.max(
-      1,
-      matrixWeights.reduce((acc, v) => acc + v, 0)
-    );
-
-    const colorModeIdx =
-      colorMode === 'rgb_deep'
-        ? 0
-        : colorMode === 'chromostereopsis'
-        ? 1
-        : colorMode === 'cyan_laser'
-        ? 2
-        : colorMode === 'solar_gold'
-        ? 3
-        : 4;
-
     const rad = (shadowPhaseAngleDeg * Math.PI) / 180;
     const offsetX = Math.cos(rad) * shadowLateralShift;
     const offsetY = -Math.sin(rad) * shadowLateralShift;
 
     let totalActivePixels = 0;
     let totalErasedPixels = 0;
+    let totalFlatVoxelCount = 0;
+    let activeLayoutMode: LuctCellLayoutMode = 'cap4_u8';
 
-    layersRef.current.forEach((layer) => {
+    layersRef.current.forEach((layer, layerIndex) => {
       if (!layer.visible) return;
 
       // Resolver filtros y calidad visual individuales por capa (con fallback a los ajustes globales)
@@ -4442,8 +4424,11 @@ export const HologramPhotoGeneratorView: React.FC<
         bgB /= validCorners;
       }
 
-      const rawDepth = new Float32Array(w * h);
-      const activeMask = new Uint8Array(w * h);
+      const use16BitCoords = w > 255 || h > 255;
+      const zQuantMax = use16BitCoords ? 32767 : 255;
+      const invZQuantMax = 1.0 / zQuantMax;
+      const vertexIndexGrid = new Int32Array(w * h).fill(-1);
+      let count = 0;
 
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
@@ -4460,7 +4445,7 @@ export const HologramPhotoGeneratorView: React.FC<
           const b = hasCustom ? editBuf.customRGB[p + 2] : imgData[p + 2];
           const a = hasCustom ? 255 : imgData[p + 3];
 
-          const lum255 = 0.299 * r + 0.587 * g + 0.114 * b;
+          const lum255 = (77 * r + 150 * g + 29 * b) >> 8;
           const maxC255 = Math.max(r, g, b);
           const minC255 = Math.min(r, g, b);
           const sat255 = maxC255 - minC255;
@@ -4470,10 +4455,8 @@ export const HologramPhotoGeneratorView: React.FC<
 
             if (layerRemBg) {
               if (layer.sourceType === 'preset') {
-                // Los presets ya tienen canal alfa recortado; limpiar solo residuos oscuros de borde
                 if (maxC255 < layerBgThresh * 0.65 && a < 220) continue;
               } else if (layerBgMode === 'white_bg') {
-                // Quitar Fondo Blanco / Claro y halo gris neutro exterior: conserva intactos los tonos cálidos y saturados
                 if (
                   (lum255 > 255 - layerBgThresh * 1.65 &&
                     sat255 < layerBgThresh * 1.45) ||
@@ -4482,7 +4465,6 @@ export const HologramPhotoGeneratorView: React.FC<
                   continue;
                 }
               } else if (layerBgMode === 'dark_bg') {
-                // Quitar Fondo Oscuro / Negro
                 if (
                   lum255 < layerBgThresh * 1.55 &&
                   sat255 < layerBgThresh * 1.45
@@ -4490,7 +4472,6 @@ export const HologramPhotoGeneratorView: React.FC<
                   continue;
                 }
               } else {
-                // 'auto_corners': Detecta el color de fondo en las 4 esquinas reales de la foto (sea blanco, negro o color)
                 if (validCorners > 0) {
                   const distBg = Math.sqrt(
                     (r - bgR) * (r - bgR) +
@@ -4504,7 +4485,6 @@ export const HologramPhotoGeneratorView: React.FC<
               }
             }
 
-            // PARTICIÓN EN SUB-CAPAS ORGÁNICAS (Útero Holográfico / División Simbiótica)
             const subFilter = layer.subLayerFilter || 'all';
             if (subFilter !== 'all') {
               const normX = (x / (w - 1) - 0.5) * 2.0;
@@ -4512,20 +4492,17 @@ export const HologramPhotoGeneratorView: React.FC<
               const rNorm = Math.hypot(normX - 0.04, normY + 0.04);
 
               if (subFilter === 'womb_shell') {
-                // Sub-Capa 1: Cúpula Uterina Exterior & Pared Amniótica Profunda
                 const isOuterShell = rNorm >= 0.64;
                 const isDeepAmnioticWall =
                   normY > 0.12 && lum255 < 118 && rNorm > 0.22;
                 if (!isOuterShell && !isDeepAmnioticWall) continue;
               } else if (subFilter === 'umbilical_placenta') {
-                // Sub-Capa 2: Placenta & Cordón Umbilical (Arco superior e hilo nutricio)
                 const isCordRegion =
                   normY >= 0.06 &&
                   rNorm <= 0.78 &&
                   !(normX > -0.02 && normY < 0.34 && lum255 > 135);
                 if (!isCordRegion) continue;
               } else if (subFilter === 'fetus_core') {
-                // Sub-Capa 3: Bebé Fetal Luminoso (Núcleo central cálido)
                 const isBabyCore =
                   rNorm <= 0.72 && !(normY > 0.16 && lum255 < 112);
                 if (!isBabyCore) continue;
@@ -4533,115 +4510,121 @@ export const HologramPhotoGeneratorView: React.FC<
             }
           }
 
-          activeMask[idx] = 1;
+          let raw255: number;
           if (hasCustom) {
-            rawDepth[idx] = 0.35;
+            raw255 = 89; // ~0.35 * 255
           } else {
-            const lum = lum255 / 255.0;
-            const sat = sat255 / 255.0;
-            if (layerInvRelief) {
-              // Secuencia Oscuro al Frente (+Z) y Blanco al Fondo (-Z):
-              // Negro (lum=0 -> darkness=1) proyecta hacia el frente; Blanco (lum=1 -> darkness=0) retrocede al fondo
-              const darkness = 1.0 - lum;
-              rawDepth[idx] = Math.min(1.0, darkness * 0.82 + sat * 0.18);
-            } else {
-              // Secuencia Claro al Frente (+Z) y Oscuro al Fondo (-Z)
-              rawDepth[idx] = Math.min(1.0, lum * 0.82 + sat * 0.18);
-            }
+            const baseLum = layerInvRelief ? 255 - lum255 : lum255;
+            raw255 = (baseLum * 210 + sat255 * 45) >> 8;
+            if (raw255 > 255) raw255 = 255;
           }
+          vertexIndexGrid[idx] = use16BitCoords ? (raw255 << 7) | 0 : raw255 & 0xff;
+          count++;
         }
       }
 
       // Salvaguarda para fotos subidas: si el filtro de fondo (layerRemBg) descartó casi toda la foto, conservar todos los píxeles visibles (a >= 25)
-      if (layer.sourceType === 'custom_image' && layerRemBg) {
-        let keptAfterBg = 0;
-        for (let i = 0; i < activeMask.length; i++) {
-          if (activeMask[i]) keptAfterBg++;
-        }
-        if (keptAfterBg < 32) {
-          for (let i = 0; i < w * h; i++) {
-            if (editBuf.erased[i] === 1) continue;
-            const p = i * 4;
-            const a = imgData[p + 3];
-            if (a < 25) continue;
-            const r = imgData[p];
-            const g = imgData[p + 1];
-            const b = imgData[p + 2];
-            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
-            const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / 255.0;
-            activeMask[i] = 1;
-            rawDepth[i] = layerInvRelief
-              ? Math.min(1.0, (1.0 - lum) * 0.82 + sat * 0.18)
-              : Math.min(1.0, lum * 0.82 + sat * 0.18);
-          }
+      if (layer.sourceType === 'custom_image' && layerRemBg && count < 32) {
+        vertexIndexGrid.fill(-1);
+        count = 0;
+        for (let i = 0; i < w * h; i++) {
+          if (editBuf.erased[i] === 1) continue;
+          const p = i * 4;
+          const a = imgData[p + 3];
+          if (a < 25) continue;
+          const r = imgData[p];
+          const g = imgData[p + 1];
+          const b = imgData[p + 2];
+          const lum255 = (77 * r + 150 * g + 29 * b) >> 8;
+          const sat255 = Math.max(r, g, b) - Math.min(r, g, b);
+          const baseLum = layerInvRelief ? 255 - lum255 : lum255;
+          let raw255 = (baseLum * 210 + sat255 * 45) >> 8;
+          if (raw255 > 255) raw255 = 255;
+          vertexIndexGrid[i] = use16BitCoords ? (raw255 << 7) | 0 : raw255 & 0xff;
+          count++;
         }
       }
 
-      let smoothedDepth = new Float32Array(rawDepth);
-      for (let pass = 0; pass < matrixSmoothingPasses; pass++) {
-        const nextDepth = new Float32Array(w * h);
-        for (let y = 1; y < h - 1; y++) {
-          for (let x = 1; x < w - 1; x++) {
-            const idx = y * w + x;
-            if (!activeMask[idx]) continue;
-            if (editBuf.customRGB[idx * 4 + 3] === 1) {
-              nextDepth[idx] = smoothedDepth[idx];
-              continue;
-            }
-
-            let weightedSum = 0;
-            let weightTotal = 0;
-            const centerZ = smoothedDepth[idx];
-
-            for (let ky = -1; ky <= 1; ky++) {
-              const rowBase = (y + ky) * w;
-              const mRow = (ky + 1) * 3;
-              for (let kx = -1; kx <= 1; kx++) {
-                const nIdx = rowBase + (x + kx);
-                if (!activeMask[nIdx]) continue;
-                const mWeight = matrixWeights[mRow + (kx + 1)];
-                const zDiff = smoothedDepth[nIdx] - centerZ;
-                const bilateral = 1.0 / (1.0 + zDiff * zDiff * 18.0);
-                const wFinal = (mWeight / totalMatrixSum) * bilateral;
-                weightedSum += smoothedDepth[nIdx] * wFinal;
-                weightTotal += wFinal;
-              }
-            }
-            nextDepth[idx] =
-              weightTotal > 0 ? weightedSum / weightTotal : centerZ;
-          }
-        }
-        smoothedDepth = nextDepth;
-      }
-
-      let count = 0;
-      for (let i = 0; i < activeMask.length; i++) {
-        if (activeMask[i]) count++;
-      }
       totalActivePixels += layerMirror ? count * 2 : count;
+      totalFlatVoxelCount += count;
 
-      // Sub-asignar búferes directamente desde el Pool de Memoria Compartida VRAM/RAM pre-reservada
-      const positions = rentSharedVramFloat32(count * 3);
-      const restPositions = rentSharedVramFloat32(count * 3);
-      const colors = rentSharedVramFloat32(count * 3);
-      const normals = rentSharedVramFloat32(count * 3);
-      const baseZs = rentSharedVramFloat32(count);
-      const voxelScales = rentSharedVramFloat32(count);
-      const shadowKeeps = rentSharedVramFloat32(count);
+      // 1. Almacenamiento único plano contiguo de exactamente 9 bytes por vóxel (Cap. 4 luct_cell_t o Cap. 1 Celula9B si > 255)
+      const luctFlatBuf = createLuctFlatVoxelBuffer(count, w, h);
+      activeLayoutMode = luctFlatBuf.mode;
+
+      let packPtr = 0;
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+          const idx = rowOff + x;
+          const zQuant = vertexIndexGrid[idx];
+          if (zQuant < 0) continue;
+
+          const p = idx * 4;
+          const hasCustom = editBuf.customRGB[p + 3] === 1;
+          const r = hasCustom ? editBuf.customRGB[p] : imgData[p];
+          const g = hasCustom ? editBuf.customRGB[p + 1] : imgData[p + 1];
+          const b = hasCustom ? editBuf.customRGB[p + 2] : imgData[p + 2];
+
+          const s7 = (x + y) & 0x07;
+          const m7 = -((6 - s7) >>> 31) | 0;
+          const tMod7Init = s7 & ~m7;
+          const mDiv8Init = use16BitCoords ? (zQuant >> 7) & 0xff : zQuant & 0xff;
+          const sRoot9Init = ((packPtr & 0x07) + 1) & 0x0f;
+          const idClaseInit = ((layerIndex & 0x0f) | (hasCustom ? 0x40 : 0x10)) & 0xff;
+          const densInit = (0x20 + ((r + g + b) >> 4)) & 0xff;
+          const enlaceInit = layerMirror ? 0x01 : 0x00;
+
+          writeLuctCellInt(
+            luctFlatBuf,
+            packPtr,
+            x,
+            y,
+            zQuant,
+            tMod7Init,
+            mDiv8Init,
+            sRoot9Init,
+            idClaseInit,
+            densInit,
+            enlaceInit
+          );
+          vertexIndexGrid[idx] = packPtr;
+          packPtr++;
+        }
+      }
+
+      // 2. Suavizado 3x3 en enteros sobre las células de 9 B + Paso branchless entero/bits (>> 3, & 0x07, mod 7 sin %)
+      luctSmoothDepthInteger3x3(
+        luctFlatBuf,
+        vertexIndexGrid,
+        w,
+        h,
+        matrixWeights,
+        matrixSmoothingPasses,
+        editBuf.customRGB
+      );
+      luctStepBufferBranchless(luctFlatBuf, ((layerIndex * 73 + 19) & 0xff));
+
+      // 3. Búferes de atributos WebGL para el lienzo Three.js (poblados desde el búfer plano de 9 B/vóxel)
+      const positions = new Float32Array(count * 3);
+      const restPositions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const normals = new Float32Array(count * 3);
+      const baseZs = new Float32Array(count);
+      const voxelScales = new Float32Array(count);
+      const shadowKeeps = new Float32Array(count);
       const gridIndices = new Int32Array(count);
-      const vertexIndexGrid = new Int32Array(w * h).fill(-1);
 
       const span = 2.4;
       const layerExtrusion = extrusionDepth * layer.extrusionMult;
-      let ptr = 0;
 
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const idx = y * w + x;
-          if (!activeMask[idx]) continue;
+          const ptr = vertexIndexGrid[idx];
+          if (ptr < 0) continue;
 
-          vertexIndexGrid[idx] = ptr;
-
+          const depthCenter = readLuctCellZInt(luctFlatBuf, ptr) * invZQuantMax;
           const dx = editBuf.deltaXYZ[idx * 3];
           const dy = editBuf.deltaXYZ[idx * 3 + 1];
           const dz = editBuf.deltaXYZ[idx * 3 + 2];
@@ -4649,8 +4632,8 @@ export const HologramPhotoGeneratorView: React.FC<
           const baseGridX = (x / (w - 1) - 0.5) * span;
           const baseGridY = (0.5 - y / (h - 1)) * span;
           const baseReliefZ = layerMirror
-            ? Math.max(0.025, smoothedDepth[idx] * layerExtrusion)
-            : (smoothedDepth[idx] - 0.35) * layerExtrusion;
+            ? Math.max(0.025, depthCenter * layerExtrusion)
+            : (depthCenter - 0.35) * layerExtrusion;
 
           let px = baseGridX + dx;
           let py = baseGridY + dy;
@@ -4661,7 +4644,6 @@ export const HologramPhotoGeneratorView: React.FC<
           let moldNormZ = 1;
           let hasMoldNormals = false;
 
-          // OPCIÓN 1: Pliegue por Cuadrantes (Cada cuadrante tiene su cruz y punto de apoyo donde se doblan las esquinas)
           if (origamiMultiCrossEnabled) {
             const orig = evaluateOrigamiMultiCrossPoint(
               baseGridX,
@@ -4692,8 +4674,6 @@ export const HologramPhotoGeneratorView: React.FC<
           }
 
           if (layerMirror) {
-            // Garantizar que la cara frontal siempre proyecte hacia +Z >= 0.018 desde el centro Z=0
-            // para que su cara espejo (-Z) proyecte hacia el lado opuesto sin cruzarse ni dejar hueco central
             pz = Math.max(0.018, Math.abs(pz));
           }
 
@@ -4719,10 +4699,15 @@ export const HologramPhotoGeneratorView: React.FC<
           colors[ptr * 3 + 2] =
             (hasCustom ? editBuf.customRGB[p + 2] : imgData[p + 2]) / 255.0;
 
-          const zL = x > 0 ? smoothedDepth[idx - 1] : smoothedDepth[idx];
-          const zR = x < w - 1 ? smoothedDepth[idx + 1] : smoothedDepth[idx];
-          const zU = y > 0 ? smoothedDepth[idx - w] : smoothedDepth[idx];
-          const zD = y < h - 1 ? smoothedDepth[idx + w] : smoothedDepth[idx];
+          const pL = x > 0 ? vertexIndexGrid[idx - 1] : ptr;
+          const pR = x < w - 1 ? vertexIndexGrid[idx + 1] : ptr;
+          const pU = y > 0 ? vertexIndexGrid[idx - w] : ptr;
+          const pD = y < h - 1 ? vertexIndexGrid[idx + w] : ptr;
+
+          const zL = pL >= 0 ? readLuctCellZInt(luctFlatBuf, pL) * invZQuantMax : depthCenter;
+          const zR = pR >= 0 ? readLuctCellZInt(luctFlatBuf, pR) * invZQuantMax : depthCenter;
+          const zU = pU >= 0 ? readLuctCellZInt(luctFlatBuf, pU) * invZQuantMax : depthCenter;
+          const zD = pD >= 0 ? readLuctCellZInt(luctFlatBuf, pD) * invZQuantMax : depthCenter;
 
           const nx =
             (zL - zR) * layerExtrusion * 6.0 + (hasMoldNormals ? moldNormX * 1.5 : 0);
@@ -4734,8 +4719,6 @@ export const HologramPhotoGeneratorView: React.FC<
           normals[ptr * 3] = nx / len;
           normals[ptr * 3 + 1] = ny / len;
           normals[ptr * 3 + 2] = nz / len;
-
-          ptr++;
         }
       }
 
@@ -5344,10 +5327,8 @@ export const HologramPhotoGeneratorView: React.FC<
         frontPointsObj = helperPts;
       }
 
-      const exoDeformedSlab = rentSharedVramFloat32(positions.length);
-      exoDeformedSlab.set(positions);
-      const baseColorsSlab = rentSharedVramFloat32(colors.length);
-      baseColorsSlab.set(colors);
+      const exoDeformedSlab = new Float32Array(positions);
+      const baseColorsSlab = new Float32Array(colors);
 
       rootGroup.add(layerGroup);
       layerRuntimeMapRef.current[layer.id] = {
@@ -5362,6 +5343,7 @@ export const HologramPhotoGeneratorView: React.FC<
         restPositions,
         exoDeformedPositions: exoDeformedSlab,
         baseColors: baseColorsSlab,
+        luctFlatBuffer: luctFlatBuf,
         geometry,
         mirrorGeometry,
         synapticGridGeometry,
@@ -5375,7 +5357,7 @@ export const HologramPhotoGeneratorView: React.FC<
     setActivePixelCount(totalActivePixels);
     setErasedPixelCount(totalErasedPixels);
     setBuildTimeMs(Number((performance.now() - t0).toFixed(2)));
-    setVramPoolStats(getSharedVramPoolStats());
+    setFlatMemoryStats(computeLuctFlatMemoryStats(totalFlatVoxelCount, activeLayoutMode));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     layersStructuralKey,
@@ -6036,6 +6018,7 @@ export const HologramPhotoGeneratorView: React.FC<
         return;
       const nw = mountContainerRef.current.clientWidth;
       const nh = mountContainerRef.current.clientHeight;
+      if (nw <= 0 || nh <= 0) return;
       cameraRef.current.aspect = nw / nh;
       cameraRef.current.updateProjectionMatrix();
       rendererRef.current.setSize(nw, nh);
@@ -6090,10 +6073,18 @@ export const HologramPhotoGeneratorView: React.FC<
       }
     };
 
+    let containerResizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && mountContainerRef.current) {
+      containerResizeObserver = new ResizeObserver(() => {
+        handleResize();
+      });
+      containerResizeObserver.observe(mountContainerRef.current);
+    }
     window.addEventListener('resize', handleResize);
     window.addEventListener('keydown', handleKeyDownGlobal);
     return () => {
       cancelAnimationFrame(rafId);
+      if (containerResizeObserver) containerResizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('keydown', handleKeyDownGlobal);
       ringGeo.dispose();
@@ -11455,29 +11446,39 @@ export const HologramPhotoGeneratorView: React.FC<
         ref={canvasContainerRef}
         className={`bg-[#020512] overflow-hidden shadow-2xl transition-all ${
           isFullScreen
-            ? 'fixed inset-0 w-screen h-screen z-[9999] rounded-none border-0'
-            : 'relative h-[860px] w-full rounded-2xl border border-cyan-500/40'
+            ? 'fixed inset-0 w-screen h-screen z-[9999] rounded-none border-0 flex flex-col lg:block'
+            : 'relative flex flex-col lg:block lg:h-[860px] w-full rounded-2xl border border-cyan-500/40'
         }`}
         onClick={() => {
           if (openDropdown !== null) setOpenDropdown(null);
         }}
       >
-        {/* 1. LIENZO THREE.JS DE FONDO (OCUPA EL 100% DEL ÁREA) */}
+        {/* 1. ESCENARIO VISUAL 3D: EN CELULARES (< lg) SIEMPRE DESPEJADO SIN MENÚS ENCIMA; EN PC (lg:) OCUPA EL 100% */}
         <div
-          ref={mountContainerRef}
-          className={`absolute inset-0 w-full h-full z-0 ${
-            activeTool === 'orbit'
-              ? 'cursor-grab active:cursor-grabbing'
-              : 'cursor-crosshair'
-          }`}
-        />
+          className={
+            isFullScreen
+              ? 'relative flex-1 min-h-[55vh] w-full lg:absolute lg:inset-0 lg:h-full'
+              : 'relative h-[54vh] min-h-[340px] max-h-[500px] sm:h-[520px] w-full shrink-0 lg:absolute lg:inset-0 lg:h-full lg:max-h-none'
+          }
+        >
+          <div
+            ref={mountContainerRef}
+            className={`absolute inset-0 w-full h-full z-0 ${
+              activeTool === 'orbit'
+                ? 'cursor-grab active:cursor-grabbing'
+                : 'cursor-crosshair'
+            }`}
+          />
+        </div>
 
-        {/* 2. MENÚ SUPERIOR AGRUPADO DE GAVETAS (FOTOS, CALIDAD POR CAPA, LÁPIZ/GOMA/NODOS, GUARDAR) */}
+        {/* 2. MENÚ SUPERIOR AGRUPADO DE GAVETAS (DEBAJO DEL LIENZO EN CELULAR < lg; FLOTANTE ARRIBA EN PC lg:) */}
         {!isWorkMenuHidden && (
           <div
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-2 left-2 right-2 max-w-7xl mx-auto z-40 bg-slate-950/90 backdrop-blur-md border border-cyan-500/40 rounded-2xl p-2.5 shadow-2xl space-y-2 font-mono text-xs max-h-[60vh] overflow-y-auto"
+            className={`relative z-30 lg:absolute lg:top-2 lg:left-2 lg:right-2 lg:max-w-7xl lg:mx-auto lg:z-40 bg-slate-950/95 lg:bg-slate-950/90 backdrop-blur-md border-t border-cyan-500/35 lg:border lg:border-cyan-500/40 lg:rounded-2xl p-2.5 shadow-2xl space-y-2 font-mono text-xs lg:max-h-[60vh] lg:overflow-y-auto ${
+              isFullScreen ? 'max-h-[26vh] overflow-y-auto shrink-0' : ''
+            }`}
           >
           {/* FILA SUPERIOR: PESTAÑAS DE LOS 4 MENÚS + BOTÓN MINIMIZAR + DEMO BEBÉ + PASO A TEATRO */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
@@ -11589,8 +11590,18 @@ export const HologramPhotoGeneratorView: React.FC<
               </button>
             </div>
 
-            {/* ACCESO RÁPIDO SIEMPRE VISIBLE: DEMO BEBÉ + NOMBRE + ENVIAR AL TEATRO */}
+            {/* ACCESO RÁPIDO SIEMPRE VISIBLE: TELEMETRÍA MOTOR 9B + DEMO BEBÉ + NOMBRE + ENVIAR AL TEATRO */}
             <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className="px-2 py-1 rounded-xl bg-slate-900/95 border border-emerald-500/50 text-emerald-300 font-bold text-[10px] flex items-center gap-1.5"
+                title="Memoria del búfer plano Uint8Array (9 B/vóxel) frente al equivalente clásico de 64 B/vóxel y tiempo de proceso"
+              >
+                <span>
+                  Búfer Plano 9B: {flatMemoryStats.flatMB.toFixed(3)} MB vs{' '}
+                  {flatMemoryStats.classicMB.toFixed(3)} MB (64B)
+                </span>
+                <span className="text-cyan-300">· {buildTimeMs.toFixed(2)} ms</span>
+              </span>
               <button
                 onClick={handleLoadBabyBreathingKeyframeDemo}
                 className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/70 text-rose-200 font-black text-[11px] flex items-center gap-1 cursor-pointer shadow"
@@ -13580,7 +13591,9 @@ export const HologramPhotoGeneratorView: React.FC<
         <div
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-16 left-2.5 right-2.5 max-w-7xl mx-auto z-30 bg-slate-950/90 backdrop-blur-md border border-cyan-500/40 rounded-xl px-2.5 py-1.5 shadow-xl space-y-1.5 font-mono text-xs"
+          className={`relative z-20 lg:absolute lg:bottom-16 lg:left-2.5 lg:right-2.5 lg:max-w-7xl lg:mx-auto lg:z-30 bg-slate-950/95 lg:bg-slate-950/90 backdrop-blur-md border-t border-cyan-500/30 lg:border lg:border-cyan-500/40 lg:rounded-xl px-2.5 py-2 lg:py-1.5 shadow-xl space-y-1.5 font-mono text-xs ${
+            isFullScreen ? 'hidden lg:block' : ''
+          }`}
         >
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Iconos Favoritos Activos */}
@@ -14097,7 +14110,7 @@ export const HologramPhotoGeneratorView: React.FC<
             </button>
 
             {openDropdown === 'source' && (
-              <div className="absolute left-0 top-full mt-2 w-80 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50 max-h-[80vh] overflow-y-auto">
+              <div className="absolute left-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50 max-h-[80vh] overflow-y-auto">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                   <span className="text-xs font-bold text-emerald-400 uppercase">
                     Subir Fotos o Cargar Holograma
@@ -14429,7 +14442,7 @@ export const HologramPhotoGeneratorView: React.FC<
             </button>
 
             {openDropdown === 'exo_puppet' && (
-              <div className="absolute left-0 mt-2 w-96 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50 max-h-[82vh] overflow-y-auto">
+              <div className="absolute left-0 mt-2 w-96 max-w-[calc(100vw-2rem)] bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50 max-h-[82vh] overflow-y-auto">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                   <span className="text-xs font-bold text-amber-400 uppercase">
                     Exoesqueleto por Selección (A → B)
@@ -15516,7 +15529,7 @@ export const HologramPhotoGeneratorView: React.FC<
             </button>
 
             {openDropdown === 'layers' && (
-              <div className="absolute left-0 mt-2 w-88 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50 max-h-[82vh] overflow-y-auto">
+              <div className="absolute left-0 mt-2 w-88 max-w-[calc(100vw-2rem)] bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50 max-h-[82vh] overflow-y-auto">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                   <span className="text-xs font-bold text-cyan-400 uppercase">
                     Capas Anidadas (Montaje de Piezas)
@@ -15921,7 +15934,7 @@ export const HologramPhotoGeneratorView: React.FC<
             </button>
 
             {openDropdown === 'pixel_color' && (
-              <div className="absolute right-0 mt-2 w-84 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
+              <div className="absolute right-0 mt-2 w-84 max-w-[calc(100vw-2rem)] bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
                 <div className="text-xs font-bold text-sky-400 uppercase border-b border-slate-800 pb-2">
                   Geometría Holográfica (Polígonos / Píxel / Vóxel)
                 </div>
@@ -16097,7 +16110,7 @@ export const HologramPhotoGeneratorView: React.FC<
             </button>
 
             {openDropdown === 'shadows' && (
-              <div className="absolute right-0 mt-2 w-80 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
+              <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                   <span className="text-xs font-bold text-purple-400 uppercase">
                     Proyección de Sombras Desfasadas
@@ -16180,7 +16193,7 @@ export const HologramPhotoGeneratorView: React.FC<
             </button>
 
             {openDropdown === 'export' && (
-              <div className="absolute right-0 mt-2 w-80 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
+              <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-4 space-y-3 z-50">
                 <div className="text-xs font-bold text-emerald-400 uppercase border-b border-slate-800 pb-2">
                   Guardar Preset o Enviar a Escenario
                 </div>
@@ -19094,20 +19107,25 @@ export const HologramPhotoGeneratorView: React.FC<
           </div>
         )}
 
-        {/* HUD Esquina Superior Izquierda + Comentario Flotante Directo de la Herramienta Activa */}
-        <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-300 z-20 pointer-events-none">
-          <span className="px-2 py-1 rounded-lg bg-slate-950/90 border border-slate-800 text-emerald-400 font-bold flex items-center gap-1.5">
-            <span>🟢 {activePixelCount.toLocaleString()} pts</span>
-            <span>· 🧱 {layers.length} {layers.length === 1 ? 'pieza' : 'piezas'}</span>
+        {/* HUD Esquina Superior Izquierda + Búfer Plano Motor 9B vs 64B + Comentario Flotante */}
+        <div className="absolute top-2.5 left-2.5 max-w-[56vw] sm:max-w-[65vw] lg:max-w-none flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-300 z-20 pointer-events-none">
+          <span className="px-2 py-1 rounded-lg bg-slate-950/90 border border-slate-800 text-emerald-400 font-bold flex flex-wrap items-center gap-1 sm:gap-1.5">
+            <span>🟢 {activePixelCount.toLocaleString()} <span className="hidden sm:inline">pts</span></span>
+            <span className="hidden sm:inline">· 🧱 {layers.length} {layers.length === 1 ? 'pieza' : 'piezas'}</span>
+            <span className="text-cyan-300">
+              · <span className="hidden sm:inline">Motor </span>9B<span className="hidden sm:inline"> ({flatMemoryStats.layoutMode === 'cap1_i16' ? 'Int16' : 'u8'})</span>:{' '}
+              {flatMemoryStats.flatMB.toFixed(3)} MB<span className="hidden md:inline"> vs {flatMemoryStats.classicMB.toFixed(3)} MB (64B/vóxel)</span>
+            </span>
+            <span className="text-amber-300 hidden sm:inline">· {buildTimeMs.toFixed(2)} ms</span>
           </span>
-          <span className="px-2.5 py-1 rounded-lg bg-slate-950/95 border border-cyan-500/50 text-cyan-200 flex items-center gap-1.5 shadow-lg">
+          <span className="hidden md:flex px-2.5 py-1 rounded-lg bg-slate-950/95 border border-cyan-500/50 text-cyan-200 items-center gap-1.5 shadow-lg">
             <strong className="text-cyan-400">{currentToolFloatingInfo.name}:</strong>
             <span>{currentToolFloatingInfo.comment}</span>
           </span>
         </div>
 
         {/* HUD Esquina Superior Derecha: MENÚS DE DISEÑO (ON/OFF) + MODO PANTALLA COMPLETA + GIRO 360° + CENTRAR CÁMARA */}
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 z-30">
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1 sm:gap-1.5 z-30">
           <button
             onClick={() => {
               const next = !isWorkMenuHidden;
@@ -19119,7 +19137,7 @@ export const HologramPhotoGeneratorView: React.FC<
               );
               setTimeout(() => window.dispatchEvent(new Event('resize')), 80);
             }}
-            className={`px-3 py-1.5 rounded-xl font-mono text-xs font-black flex items-center gap-1.5 shadow-2xl cursor-pointer transition-all border ${
+            className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl font-mono text-[11px] sm:text-xs font-black flex items-center gap-1 sm:gap-1.5 shadow-2xl cursor-pointer transition-all border ${
               !isWorkMenuHidden
                 ? 'bg-emerald-500 text-slate-950 border-white shadow-[0_0_18px_rgba(16,185,129,0.5)]'
                 : 'bg-slate-950/90 hover:bg-slate-900 text-slate-300 border-slate-700 hover:border-cyan-400 shadow-lg'
@@ -19128,20 +19146,22 @@ export const HologramPhotoGeneratorView: React.FC<
           >
             {!isWorkMenuHidden ? (
               <>
-                <Eye className="w-4 h-4 shrink-0 text-slate-950" />
-                <span>Menús Diseño (ON)</span>
+                <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-slate-950" />
+                <span className="sm:hidden">Menús</span>
+                <span className="hidden sm:inline">Menús Diseño (ON)</span>
               </>
             ) : (
               <>
-                <EyeOff className="w-4 h-4 shrink-0 text-amber-300" />
-                <span>Mostrar Menús (Tab)</span>
+                <EyeOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-amber-300" />
+                <span className="sm:hidden">Menús</span>
+                <span className="hidden sm:inline">Mostrar Menús (Tab)</span>
               </>
             )}
           </button>
 
           <button
             onClick={toggleFullscreen}
-            className={`px-3 py-1.5 rounded-xl font-mono text-xs font-black flex items-center gap-1.5 shadow-2xl cursor-pointer transition-all border ${
+            className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl font-mono text-[11px] sm:text-xs font-black flex items-center gap-1 sm:gap-1.5 shadow-2xl cursor-pointer transition-all border ${
               isFullScreen
                 ? 'bg-amber-400 text-slate-950 border-white shadow-[0_0_20px_rgba(251,191,36,0.7)]'
                 : 'bg-cyan-950/90 hover:bg-cyan-900 text-cyan-200 border-cyan-400/80 hover:border-white shadow-[0_0_18px_rgba(6,182,212,0.4)]'
@@ -19150,13 +19170,13 @@ export const HologramPhotoGeneratorView: React.FC<
           >
             {isFullScreen ? (
               <>
-                <Minimize2 className="w-4 h-4 shrink-0 text-slate-950" />
-                <span>Salir Pantalla Completa</span>
+                <Minimize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-slate-950" />
+                <span className="hidden sm:inline">Salir Pantalla Completa</span>
               </>
             ) : (
               <>
-                <Maximize2 className="w-4 h-4 shrink-0 text-cyan-300" />
-                <span>⛶ Pantalla Completa</span>
+                <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-cyan-300" />
+                <span className="hidden sm:inline">⛶ Pantalla Completa</span>
               </>
             )}
           </button>
@@ -19184,10 +19204,12 @@ export const HologramPhotoGeneratorView: React.FC<
           </button>
         </div>
 
-        {/* Barra Inferior Flotante de Control Directo (Se oculta cuando el menú está oculto para no tapar el lienzo) */}
+        {/* Barra Inferior Flotante de Control Directo (Debajo del lienzo en celular < lg; flotante abajo en PC lg:) */}
         {!isWorkMenuHidden && (
         <div
-          className="absolute bottom-2.5 left-2.5 right-2.5 bg-slate-950/90 backdrop-blur-md border border-slate-800/90 rounded-xl px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-xs font-mono"
+          className={`relative z-20 lg:absolute lg:bottom-2.5 lg:left-2.5 lg:right-2.5 lg:z-30 bg-slate-950/95 lg:bg-slate-950/90 backdrop-blur-md border-t border-slate-800/90 lg:border lg:rounded-xl px-2.5 py-2 lg:py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-xs font-mono ${
+            isFullScreen ? 'hidden lg:flex' : ''
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Botones de Fotogramas del Exoesqueleto + Duplicar Fotograma + Ediciones de Vóxeles */}
