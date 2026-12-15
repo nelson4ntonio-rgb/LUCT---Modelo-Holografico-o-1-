@@ -1,0 +1,4 @@
+sistema,tamano_mb,latencia_ns
+Voxel Clasico (Float32 64B),61.04,4.78
+Octree Jerarquico (Ref. analitica),23.37,3.11
+LUCT Plano (9B / 64B L1),8.58,0.88

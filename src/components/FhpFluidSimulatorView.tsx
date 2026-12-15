@@ -20,7 +20,17 @@ import {
   FlaskConical,
   Cpu,
   Download,
+  Layers,
+  Archive,
+  FileText,
 } from 'lucide-react';
+import {
+  downloadComparativeAuditReportMd,
+  downloadGithubZenodoReleaseZip,
+  downloadUnifiedAutomataC,
+  downloadUnifiedAutomataH,
+} from '../utils/zenodoGithubBundle';
+import { Positional108bLabSection } from './Positional108bLabSection';
 import {
   FhpCollisionMode,
   FhpObstaclePreset,
@@ -37,77 +47,14 @@ import {
   stepFhpSimulation,
   paintFhpObstacleBrush,
   setFhpObstaclePreset,
+  setFhpClutchEngaged,
   resetFhpAveragingWindow,
   computeFhpPoiseuilleStats,
 } from '../kernel/luct_fhp_fluid_engine';
-import {
-  createLuctFlatVoxelBuffer,
-  writeLuctCellInt,
-  luctStepBranchless,
-  computeLuctFlatMemoryStats,
-} from '../kernel/luct_cell9b_flat_engine';
+import { runTelarToroidal108bAudit } from '../kernel/luct_telar_toroidal_108b_engine';
 
-type LabSection = 'fluid' | 'bci_tests';
+type LabSection = 'fluid' | 'bci_tests' | 'positional_108b';
 type BrushTool = 'wall' | 'erase';
-
-interface BciTestVectorRow {
-  label: string;
-  signalPos: number;
-  quotientDiv8: number;
-  remMod8: number;
-  fracMilli: number;
-  remMod7: number;
-  remMod6: number;
-  twinStep: string;
-  digitalRoot9: number;
-  hammingPopcount: number;
-  anchor82Ortho: boolean;
-  anchorStatus: string;
-}
-
-function popcount32(x: number): number {
-  let v = x >>> 0;
-  v = v - ((v >>> 1) & 0x55555555);
-  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
-  return (Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24) & 0xff;
-}
-
-function decodeBciVector(label: string, signalPos: number): BciTestVectorRow {
-  const pos = signalPos >>> 0;
-  const quotientDiv8 = pos >>> 3;
-  const remMod8 = pos & 0x07;
-  const fracMilli = remMod8 * 125;
-  const remMod7 = pos % 7;
-  const remMod6 = pos % 6;
-  const twinStep =
-    remMod6 === 5 ? '+1X (6k-1)' : remMod6 === 1 ? '+1Y (6k+1)' : 'Neutro (0,0)';
-  const digitalRoot9 = pos === 0 ? 0 : ((pos - 1) % 9) + 1;
-  const hammingPopcount = popcount32(pos);
-  const anchor82Ortho = (pos & 82) === 0;
-  const anchorStatus =
-    pos === 0
-      ? 'RUIDO_DESCARTADO (0)'
-      : (remMod8 & 1) === 1 || remMod8 === 0
-      ? 'ANCLADO (.000 / Impar)'
-      : remMod8 === 4
-      ? 'MEDIA_POSICION (.500)'
-      : 'TRANSICION (.250/.750)';
-
-  return {
-    label,
-    signalPos: pos,
-    quotientDiv8,
-    remMod8,
-    fracMilli,
-    remMod7,
-    remMod6,
-    twinStep,
-    digitalRoot9,
-    hammingPopcount,
-    anchor82Ortho,
-    anchorStatus,
-  };
-}
 
 export const FhpFluidSimulatorView: React.FC = () => {
   const [section, setSection] = useState<LabSection>('fluid');
@@ -115,6 +62,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
   // Parámetros de simulación FHP-I
   const [collisionMode, setCollisionMode] = useState<FhpCollisionMode>('deterministic');
   const [obstaclePreset, setObstaclePreset] = useState<FhpObstaclePreset>('poiseuille');
+  const [clutchEngaged, setClutchEngaged] = useState<boolean>(true);
   const [density, setDensity] = useState<number>(FHP_DEFAULT_DENSITY);
   const [forcingPermille, setForcingPermille] = useState<number>(FHP_DEFAULT_FORCING_PERMILLE);
   const [stepsPerFrame, setStepsPerFrame] = useState<number>(16);
@@ -140,6 +88,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
       forcingPermille: FHP_DEFAULT_FORCING_PERMILLE,
       mode: 'deterministic',
       preset: 'poiseuille',
+      clutchEngaged: true,
     })
   );
 
@@ -149,19 +98,12 @@ export const FhpFluidSimulatorView: React.FC = () => {
 
   const latticeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const isDrawingRef = useRef<boolean>(false);
+  const transientStageRef = useRef<number>(0);
 
-  // Estado del banco de pruebas BCI (Programadores)
-  const [customSignalInput, setCustomSignalInput] = useState<string>('44');
+  // Estado del panel Programadores (Núcleo Único C99 + Aduana 504 + LUT 6-bit)
+  const [customSignalInput, setCustomSignalInput] = useState<string>('40');
   const [lutAudit] = useState(() => auditFhpCollisionLut());
-  const [kernel9bCheck, setKernel9bCheck] = useState<{
-    ticksTMod7: number[];
-    mDiv8Before: number;
-    mDiv8After: number;
-    octalQ: number;
-    octalR: number;
-    flatMB1M: number;
-    classicMB1M: number;
-  } | null>(null);
+  const [unifiedAudit] = useState(() => runTelarToroidal108bAudit());
 
   const renderLatticeCanvas = useCallback(() => {
     const canvas = latticeCanvasRef.current;
@@ -231,9 +173,9 @@ export const FhpFluidSimulatorView: React.FC = () => {
       }
     }
 
-    // 2. Superposición de vectores de velocidad promediados por celda gruesa (8x4)
+    // 2. Superposición de vectores de velocidad promediados por celda gruesa
     if (showVelocityVectors) {
-      const bxSize = 8;
+      const bxSize = nx >= 256 ? 12 : 8;
       const bySize = 4;
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
       ctx.lineWidth = 1.1;
@@ -306,11 +248,19 @@ export const FhpFluidSimulatorView: React.FC = () => {
 
     const tick = () => {
       if (isRunning && section === 'fluid') {
-        stepFhpSimulation(simRef.current, stepsPerFrame);
+        const sim = simRef.current;
+        stepFhpSimulation(sim, stepsPerFrame);
+        if (transientStageRef.current === 0 && sim.stepCount >= 4000) {
+          resetFhpAveragingWindow(sim);
+          transientStageRef.current = 1;
+        } else if (transientStageRef.current === 1 && sim.stepCount >= 12000) {
+          resetFhpAveragingWindow(sim);
+          transientStageRef.current = 2;
+        }
         renderLatticeCanvas();
         frameCounter++;
         if (frameCounter % 10 === 0) {
-          setStats(computeFhpPoiseuilleStats(simRef.current));
+          setStats(computeFhpPoiseuilleStats(sim));
         }
       }
       rafId = requestAnimationFrame(tick);
@@ -322,9 +272,11 @@ export const FhpFluidSimulatorView: React.FC = () => {
   }, [isRunning, stepsPerFrame, section, renderLatticeCanvas]);
 
   const handleResetSimulation = useCallback(
-    (nextPreset?: FhpObstaclePreset, nextDensity?: number) => {
+    (nextPreset?: FhpObstaclePreset, nextDensity?: number, nextClutch?: boolean) => {
       const targetPreset = nextPreset ?? obstaclePreset;
       const targetDensity = nextDensity ?? density;
+      const targetClutch = nextClutch ?? clutchEngaged;
+      transientStageRef.current = 0;
       simRef.current = createFhpSimulation({
         nx: FHP_DEFAULT_NX,
         ny: FHP_DEFAULT_NY,
@@ -332,24 +284,43 @@ export const FhpFluidSimulatorView: React.FC = () => {
         forcingPermille,
         mode: collisionMode,
         preset: targetPreset,
+        clutchEngaged: targetClutch,
       });
       renderLatticeCanvas();
       setStats(computeFhpPoiseuilleStats(simRef.current));
     },
-    [obstaclePreset, density, forcingPermille, collisionMode, renderLatticeCanvas]
+    [obstaclePreset, density, clutchEngaged, forcingPermille, collisionMode, renderLatticeCanvas]
   );
 
   const handleApplyPreset = (preset: FhpObstaclePreset) => {
     setObstaclePreset(preset);
+    transientStageRef.current = 0;
     setFhpObstaclePreset(simRef.current, preset);
     renderLatticeCanvas();
     setStats(computeFhpPoiseuilleStats(simRef.current));
   };
 
-  const handleStepOnce = (countSteps: number) => {
-    stepFhpSimulation(simRef.current, countSteps);
+  const handleToggleClutch = () => {
+    const next = !clutchEngaged;
+    setClutchEngaged(next);
+    transientStageRef.current = 0;
+    setFhpClutchEngaged(simRef.current, next);
     renderLatticeCanvas();
     setStats(computeFhpPoiseuilleStats(simRef.current));
+  };
+
+  const handleStepOnce = (countSteps: number) => {
+    const sim = simRef.current;
+    stepFhpSimulation(sim, countSteps);
+    if (transientStageRef.current === 0 && sim.stepCount >= 4000) {
+      resetFhpAveragingWindow(sim);
+      transientStageRef.current = 1;
+    } else if (transientStageRef.current === 1 && sim.stepCount >= 12000) {
+      resetFhpAveragingWindow(sim);
+      transientStageRef.current = 2;
+    }
+    renderLatticeCanvas();
+    setStats(computeFhpPoiseuilleStats(sim));
   };
 
   const handleCanvasPointer = (
@@ -381,43 +352,27 @@ export const FhpFluidSimulatorView: React.FC = () => {
     }
   };
 
+  const triggerDownload = (filename: string, content: string, mime = 'text/plain;charset=utf-8') => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const handleExportPoiseuilleCsv = () => {
     const lines = ['y,u_medido,u_teorico_parabola'];
     for (let y = 0; y < stats.uProfile.length; y++) {
       lines.push(`${y},${stats.uProfile[y].toFixed(6)},${stats.uTheoretical[y].toFixed(6)}`);
     }
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `perfil_poiseuille_${collisionMode}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerDownload(`perfil_poiseuille_${collisionMode}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
   };
 
-  const handleRunKernel9bAudit = () => {
-    const buf = createLuctFlatVoxelBuffer(1, 64, 64);
-    writeLuctCellInt(buf, 0, 10, 20, 128, 0, 14, 1, 0x05, 16, 0);
-    const mDiv8Before = buf.data[4];
-    const ticks: number[] = [];
-    for (let i = 0; i < 9; i++) {
-      luctStepBranchless(buf.data, 0, 0x03);
-      ticks.push(buf.data[3]);
-    }
-    const mDiv8After = buf.data[4];
-    const mem = computeLuctFlatMemoryStats(1_000_000, 'cap4_u8');
-    setKernel9bCheck({
-      ticksTMod7: ticks,
-      mDiv8Before,
-      mDiv8After,
-      octalQ: (mDiv8After >> 3) & 0x1f,
-      octalR: mDiv8After & 0x07,
-      flatMB1M: mem.flatMB,
-      classicMB1M: mem.classicMB,
-    });
-  };
-
-  // Construcción de puntos SVG para el perfil u_x(y)
+  // Construcción de puntos SVG para el perfil u_x(y) (soporta escala positiva y bipolar con signo)
   const chartW = 460;
   const chartH = 290;
   const padL = 44;
@@ -427,16 +382,32 @@ export const FhpFluidSimulatorView: React.FC = () => {
   const plotW = chartW - padL - padR;
   const plotH = chartH - padT - padB;
 
-  let rawMaxU = 0.08;
+  const isBipolarMode =
+    obstaclePreset === 'bipolar' ||
+    obstaclePreset === 'rotor_free' ||
+    obstaclePreset === 'rotor_clutch' ||
+    obstaclePreset === 'telar_f5f7_f6';
+
+  let absMaxU = 0.08;
+  let hasNegativeU = false;
   for (let y = 0; y < stats.uProfile.length; y++) {
-    if (stats.uProfile[y] > rawMaxU) rawMaxU = stats.uProfile[y];
-    if (stats.uTheoretical[y] > rawMaxU) rawMaxU = stats.uTheoretical[y];
+    const absM = Math.abs(stats.uProfile[y]);
+    const absT = Math.abs(stats.uTheoretical[y]);
+    if (absM > absMaxU) absMaxU = absM;
+    if (absT > absMaxU) absMaxU = absT;
+    if (stats.uProfile[y] < -0.002 || stats.uTheoretical[y] < -0.002) {
+      hasNegativeU = true;
+    }
   }
-  const maxPlotU = Math.max(0.1, Math.ceil((rawMaxU * 1.15) * 20) / 20);
+  const boundPlotU = Math.max(0.1, Math.ceil(absMaxU * 1.15 * 20) / 20);
+  const minPlotU = isBipolarMode || hasNegativeU ? -boundPlotU : 0;
+  const maxPlotU = boundPlotU;
+  const spanPlotU = Math.max(1e-6, maxPlotU - minPlotU);
+  const zeroLineX = padL + ((0 - minPlotU) / spanPlotU) * plotW;
 
   const measuredPolyline = Array.from(stats.uProfile)
     .map((u, y) => {
-      const px = padL + Math.max(0, Math.min(1, u / maxPlotU)) * plotW;
+      const px = padL + Math.max(0, Math.min(1, (u - minPlotU) / spanPlotU)) * plotW;
       const py = padT + (y / (stats.uProfile.length - 1)) * plotH;
       return `${px.toFixed(1)},${py.toFixed(1)}`;
     })
@@ -444,20 +415,33 @@ export const FhpFluidSimulatorView: React.FC = () => {
 
   const theoreticalPolyline = Array.from(stats.uTheoretical)
     .map((u, y) => {
-      const px = padL + Math.max(0, Math.min(1, u / maxPlotU)) * plotW;
+      const px = padL + Math.max(0, Math.min(1, (u - minPlotU) / spanPlotU)) * plotW;
       const py = padT + (y / (stats.uTheoretical.length - 1)) * plotH;
       return `${px.toFixed(1)},${py.toFixed(1)}`;
     })
     .join(' ');
 
   const parsedSignal = Number.parseInt(customSignalInput.trim() || '0', 10);
-  const safeSignal = Number.isFinite(parsedSignal) ? Math.max(0, parsedSignal) >>> 0 : 0;
-  const bciVectors: BciTestVectorRow[] = [
-    decodeBciVector('Ancla Inerte (82)', 82),
-    decodeBciVector('Complemento Ortogonal (44)', 44),
-    decodeBciVector('Toro Cooper (126)', 126),
-    decodeBciVector('Entrada Usuario', safeSignal),
-  ];
+  const safeProbeN = Number.isFinite(parsedSignal) ? Math.max(0, parsedSignal) >>> 0 : 0;
+  const aduanaProbe = {
+    n: safeProbeN,
+    inRange: safeProbeN <= 4032,
+    colMod9: safeProbeN % 9,
+    qOct: safeProbeN >>> 3,
+    rOct: safeProbeN & 0x07,
+    tMod7: safeProbeN % 7,
+    mod504: safeProbeN % 504,
+    estado:
+      safeProbeN > 4032
+        ? 'ADUANA_RANGO_INSUFICIENTE (> 4032)'
+        : safeProbeN % 9 === 0 && safeProbeN % 7 === 0
+        ? 'ADUANA_REPOSO_CIERRE_C9 (div 9 y 7)'
+        : safeProbeN % 9 === 3 || safeProbeN % 9 === 6
+        ? `ADUANA_ENLACE_DUCTO (C${safeProbeN % 9})`
+        : ((safeProbeN >>> 3) & 0x07) === 5
+        ? 'ADUANA_ACTIVO_CONTRACCION (3/2, Q%8==5)'
+        : 'ADUANA_ACTIVO_REDISTRIB (flujo 10/7)',
+  };
 
   const t0Conserved = stats.deltaParticles === 0;
 
@@ -480,7 +464,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-lg self-start lg:self-auto">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-lg self-start lg:self-auto">
           <button
             type="button"
             onClick={() => setSection('fluid')}
@@ -503,7 +487,19 @@ export const FhpFluidSimulatorView: React.FC = () => {
             }`}
           >
             <Cpu className="w-3.5 h-3.5" />
-            <span>Programadores: Pruebas BCI &amp; LUT</span>
+            <span>Programadores: Núcleo Único C99</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('positional_108b')}
+            className={`px-3.5 py-2 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              section === 'positional_108b'
+                ? 'bg-emerald-400 text-slate-950 font-bold'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Telar 108B · Flujos 2D/3D</span>
           </button>
         </div>
       </div>
@@ -556,29 +552,63 @@ export const FhpFluidSimulatorView: React.FC = () => {
 
             <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5 min-w-0 overflow-hidden">
               <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider truncate">
-                Test T2 · Ajuste Parabólico R²
+                {obstaclePreset === 'rotor_clutch'
+                  ? 'Acople Chaveta · Canal Ext.'
+                  : obstaclePreset === 'telar_f5f7_f6'
+                  ? 'Telar 12×9 · Pedaleo F5↔F7'
+                  : isBipolarMode
+                  ? 'Par Bipolar · Torque Interno'
+                  : 'Test T2 · Ajuste Parabólico R²'}
               </div>
               <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums min-w-0">
                 <span className="text-2xl font-bold text-cyan-300">
-                  {stats.rSquared.toFixed(4)}
+                  {obstaclePreset === 'rotor_clutch'
+                    ? stats.uExternalChannel.toFixed(5)
+                    : isBipolarMode
+                    ? stats.torqueMetric.toFixed(2)
+                    : stats.rSquared.toFixed(4)}
                 </span>
-                <span className="text-xs text-slate-400 truncate">meta ≥ 0.9850</span>
+                <span className="text-xs text-slate-400 truncate">
+                  {obstaclePreset === 'rotor_clutch'
+                    ? '0% forz. ext.'
+                    : obstaclePreset === 'telar_f5f7_f6'
+                    ? 'circ. F5↔F7'
+                    : isBipolarMode
+                    ? 'torque'
+                    : 'meta ≥ 0.9850'}
+                </span>
               </div>
               <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums truncate whitespace-nowrap">
-                u_max/u_med: {stats.uRatioMaxMean.toFixed(3)} (2D: 1.500)
+                {obstaclePreset === 'rotor_clutch'
+                  ? `Chaveta: ${clutchEngaged ? 'ANCLADA' : 'SUELTA'} · Tq: ${stats.torqueMetric.toFixed(1)}`
+                  : obstaclePreset === 'telar_f5f7_f6'
+                  ? `v_y Pedaleo izq/der: ${stats.vGateLeft.toFixed(3)} / ${stats.vGateRight.toFixed(3)}`
+                  : isBipolarMode
+                  ? `R² sup: ${stats.rSquared.toFixed(4)} · vF6: ${stats.vGateRight.toFixed(3)}`
+                  : `u_max/u_med: ${stats.uRatioMaxMean.toFixed(3)} (2D: 1.500)`}
               </div>
             </div>
 
             <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5 min-w-0 overflow-hidden">
               <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider truncate">
-                Velocidad Longitudinal u_x
+                {obstaclePreset === 'telar_f5f7_f6'
+                  ? 'Brazos F1..F5 (+X) / F7..F12 (-X)'
+                  : isBipolarMode
+                  ? 'Brazos Rotor (+X / -X)'
+                  : 'Velocidad Longitudinal u_x'}
               </div>
               <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums min-w-0">
-                <span className="text-2xl font-bold text-white">{stats.uMax.toFixed(4)}</span>
-                <span className="text-xs text-slate-400 truncate">u_max</span>
+                <span className="text-2xl font-bold text-white">
+                  {isBipolarMode ? stats.uSupPeak.toFixed(4) : stats.uMax.toFixed(4)}
+                </span>
+                <span className="text-xs text-slate-400 truncate">
+                  {isBipolarMode ? 'u_sup (+X)' : 'u_max'}
+                </span>
               </div>
               <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums truncate whitespace-nowrap">
-                u_med: {stats.uMean.toFixed(4)} · Flujo: {stats.throatFluxRatio.toFixed(3)}
+                {isBipolarMode
+                  ? `u_inf: ${stats.uInfPeak.toFixed(4)} · u_med: ${stats.uMean.toFixed(4)}`
+                  : `u_med: ${stats.uMean.toFixed(4)} · Flujo: ${stats.throatFluxRatio.toFixed(3)}`}
               </div>
             </div>
 
@@ -593,7 +623,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
                 <span className="text-xs text-slate-400 truncate">pasos</span>
               </div>
               <div className="mt-1 text-xs font-mono text-slate-400 tabular-nums truncate whitespace-nowrap">
-                {(stats.bufferBytes / 1024).toFixed(1)} KB · {stats.fluidNodeCount.toLocaleString()} fluidos
+                {(stats.bufferBytes / 1024).toFixed(1)} KB · Vent: {stats.avgSamples.toLocaleString()}
               </div>
             </div>
           </div>
@@ -719,7 +749,69 @@ export const FhpFluidSimulatorView: React.FC = () => {
                     >
                       Bloque Central en el Canal
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset('bipolar')}
+                      className={`px-3 py-1.5 rounded-lg border text-xs text-left cursor-pointer transition-colors ${
+                        obstaclePreset === 'bipolar'
+                          ? 'bg-slate-800 border-emerald-400 text-emerald-200 font-semibold'
+                          : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Canal Bipolar en S (F7 central + -F)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset('rotor_free')}
+                      className={`px-3 py-1.5 rounded-lg border text-xs text-left cursor-pointer transition-colors ${
+                        obstaclePreset === 'rotor_free'
+                          ? 'bg-slate-800 border-emerald-400 text-emerald-200 font-semibold'
+                          : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Rotor Cerrado (Rodamiento Libre)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset('rotor_clutch')}
+                      className={`px-3 py-1.5 rounded-lg border text-xs text-left cursor-pointer transition-colors ${
+                        obstaclePreset === 'rotor_clutch'
+                          ? 'bg-slate-800 border-amber-400 text-amber-200 font-semibold'
+                          : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Rotor + Chaveta Acoplada (Tracción Externa)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset('telar_f5f7_f6')}
+                      className={`px-3 py-1.5 rounded-lg border text-xs text-left cursor-pointer transition-colors ${
+                        obstaclePreset === 'telar_f5f7_f6'
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold'
+                          : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Telar 12×9 Actualizado (C1/C9 + F5↔F7 + Válvula C5)
+                    </button>
                   </div>
+
+                  {obstaclePreset === 'rotor_clutch' && (
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={handleToggleClutch}
+                        className={`w-full px-3 py-2 rounded-lg border text-xs font-mono font-bold cursor-pointer transition-colors ${
+                          clutchEngaged
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-slate-900 border-cyan-500/60 text-cyan-300'
+                        }`}
+                      >
+                        {clutchEngaged
+                          ? 'Chaveta: ANCLADA (Acople abierto y=43)'
+                          : 'Chaveta: SUELTA (Rotor aislado y=43)'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -748,13 +840,15 @@ export const FhpFluidSimulatorView: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex justify-between font-mono tabular-nums text-slate-300">
                     <span>Forzado longitudinal (bajo Mach):</span>
-                    <span>{(forcingPermille / 10).toFixed(1)}% ({forcingPermille}‰)</span>
+                    <span>
+                      {(forcingPermille / 10).toFixed(2)}% ({Math.round(forcingPermille * 10)}/10000)
+                    </span>
                   </div>
                   <input
                     type="range"
-                    min={1}
-                    max={50}
-                    step={1}
+                    min={0.5}
+                    max={15}
+                    step={0.5}
                     value={forcingPermille}
                     onChange={(e) => setForcingPermille(Number(e.target.value))}
                     className="w-full accent-cyan-400 cursor-pointer"
@@ -825,6 +919,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      transientStageRef.current = 2;
                       resetFhpAveragingWindow(simRef.current);
                       setStats(computeFhpPoiseuilleStats(simRef.current));
                     }}
@@ -865,8 +960,8 @@ export const FhpFluidSimulatorView: React.FC = () => {
                 <div className="border border-slate-800 rounded-lg overflow-hidden bg-[#07090e]">
                   <canvas
                     ref={latticeCanvasRef}
-                    width={768}
-                    height={384}
+                    width={960}
+                    height={288}
                     onPointerDown={(e) => {
                       isDrawingRef.current = true;
                       e.currentTarget.setPointerCapture(e.pointerId);
@@ -891,7 +986,11 @@ export const FhpFluidSimulatorView: React.FC = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
                   <span>Coloración: Azul/Cian = flujo +X · Naranja = contraflujo -X · Ámbar = obstáculo</span>
-                  <span>Paredes rígidas fijas en y = 0 e y = {FHP_DEFAULT_NY - 1}</span>
+                  <span>
+                    {obstaclePreset === 'telar_f5f7_f6'
+                      ? 'Confinado C1/C9 · Ductos laterales F5↔F7 + Boquilla central (F6, C5)'
+                      : `Paredes rígidas fijas en y = 0 e y = ${FHP_DEFAULT_NY - 1}`}
+                  </span>
                 </div>
               </div>
 
@@ -927,7 +1026,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
                       {/* Ejes y grilla */}
                       {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
                         const gx = padL + frac * plotW;
-                        const val = frac * maxPlotU;
+                        const val = minPlotU + frac * spanPlotU;
                         return (
                           <g key={frac}>
                             <line
@@ -952,17 +1051,32 @@ export const FhpFluidSimulatorView: React.FC = () => {
                         );
                       })}
 
-                      {[0, 16, 32, 48, 63].map((yv) => {
-                        const gy = padT + (yv / (FHP_DEFAULT_NY - 1)) * plotH;
+                      {minPlotU < 0 && (
+                        <line
+                          x1={zeroLineX}
+                          y1={padT}
+                          x2={zeroLineX}
+                          y2={padT + plotH}
+                          stroke="#64748b"
+                          strokeWidth="1.2"
+                          strokeDasharray="4 3"
+                        />
+                      )}
+
+                      {[0, 0.25, 0.5, 0.75, 1].map((fracY) => {
+                        const maxYIdx = Math.max(1, stats.uProfile.length - 1);
+                        const yv = Math.round(fracY * maxYIdx);
+                        const gy = padT + (yv / maxYIdx) * plotH;
+                        const isWallTick = yv === 0 || yv === maxYIdx;
                         return (
-                          <g key={yv}>
+                          <g key={fracY}>
                             <line
                               x1={padL}
                               y1={gy}
                               x2={padL + plotW}
                               y2={gy}
-                              stroke={yv === 0 || yv === 63 ? '#475569' : '#1e293b'}
-                              strokeDasharray={yv === 0 || yv === 63 ? '4 2' : '2 3'}
+                              stroke={isWallTick ? '#475569' : '#1e293b'}
+                              strokeDasharray={isWallTick ? '4 2' : '2 3'}
                             />
                             <text
                               x={padL - 8}
@@ -978,14 +1092,19 @@ export const FhpFluidSimulatorView: React.FC = () => {
                         );
                       })}
 
-                      {/* Curva teórica parabólica */}
-                      <polyline
-                        fill="none"
-                        stroke="#f59e0b"
-                        strokeWidth="2"
-                        strokeDasharray="5 4"
-                        points={theoreticalPolyline}
-                      />
+                      {/* Curva teórica parabólica (oculta si no aplica en rotor cerrado) */}
+                      {(obstaclePreset === 'poiseuille' ||
+                        obstaclePreset === 'throat' ||
+                        obstaclePreset === 'block' ||
+                        obstaclePreset === 'bipolar') && (
+                        <polyline
+                          fill="none"
+                          stroke="#f59e0b"
+                          strokeWidth="2"
+                          strokeDasharray="5 4"
+                          points={theoreticalPolyline}
+                        />
+                      )}
 
                       {/* Perfil medido FHP-I */}
                       <polyline
@@ -1032,28 +1151,61 @@ export const FhpFluidSimulatorView: React.FC = () => {
                     </div>
 
                     <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">R² Parabólico:</span>
-                        <span className="text-white font-bold">{stats.rSquared.toFixed(4)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">u_max (centro):</span>
-                        <span className="text-white">{stats.uMax.toFixed(5)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">u_mean (canal):</span>
-                        <span className="text-white">{stats.uMean.toFixed(5)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">u_max / u_mean:</span>
-                        <span className="text-cyan-300 font-bold">
-                          {stats.uRatioMaxMean.toFixed(3)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Razón Flujo Garganta:</span>
-                        <span className="text-emerald-300">{stats.throatFluxRatio.toFixed(3)}</span>
-                      </div>
+                      {isBipolarMode ? (
+                        <>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">u_sup (+X):</span>
+                            <span className="text-cyan-300 font-bold">{stats.uSupPeak.toFixed(5)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">u_inf (-X):</span>
+                            <span className="text-amber-300 font-bold">{stats.uInfPeak.toFixed(5)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">
+                              {obstaclePreset === 'telar_f5f7_f6' ? 'v_y F5↔F7 (izq / der):' : 'v_y F6 (izq / der):'}
+                            </span>
+                            <span className="text-white">
+                              {stats.vGateLeft.toFixed(3)} / {stats.vGateRight.toFixed(3)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Torque Interno:</span>
+                            <span className="text-white">{stats.torqueMetric.toFixed(3)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Canal Ext. (0% forz.):</span>
+                            <span className="text-emerald-300 font-bold">
+                              {stats.uExternalChannel.toFixed(5)}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">R² Parabólico:</span>
+                            <span className="text-white font-bold">{stats.rSquared.toFixed(4)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">u_max (centro):</span>
+                            <span className="text-white">{stats.uMax.toFixed(5)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">u_mean (canal):</span>
+                            <span className="text-white">{stats.uMean.toFixed(5)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">u_max / u_mean:</span>
+                            <span className="text-cyan-300 font-bold">
+                              {stats.uRatioMaxMean.toFixed(3)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Razón Flujo Garganta:</span>
+                            <span className="text-emerald-300">{stats.throatFluxRatio.toFixed(3)}</span>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1061,33 +1213,175 @@ export const FhpFluidSimulatorView: React.FC = () => {
             </div>
           </div>
         </>
-      ) : (
-        /* BANCO DE PRUEBAS PARA PROGRAMADORES: LUT FHP-I, BCI PHASE/ANCHOR-82 Y KERNEL 9B */
+      ) : section === 'bci_tests' ? (
+        /* BANCO DE PRUEBAS PARA PROGRAMADORES: 3 BLOQUES SOBRE EL NÚCLEO ÚNICO C99 */
         <div className="space-y-4">
+          {/* Bloque 1: Paquete Único C99 para GitHub y Zenodo (3 fuentes C99, 0 duplicados) */}
+          <div className="bg-[#0b0e17] border border-cyan-500/40 rounded-xl p-4 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                  <span className="text-emerald-400 font-bold">NÚCLEO ÚNICO C99 (GITHUB + ZENODO)</span>
+                  <span className="text-slate-500">·</span>
+                  <span className="text-cyan-300">
+                    luct_automata.h, luct_automata.c, luct_audit.c, test_adversarial.c + reproducir.sh + SHA256SUMS.txt
+                  </span>
+                </div>
+                <h2 className="text-sm sm:text-base font-semibold text-white">
+                  1. Motor Único Configurable sin Lógica Duplicada e Informe de Auditoría
+                </h2>
+                <p className="text-xs text-slate-300 leading-relaxed max-w-4xl">
+                  Un solo núcleo C99 paramétrico cubre célula <span className="font-mono">9 B</span> branchless (
+                  <span className="font-mono">0</span> saltos en{' '}
+                  <span className="font-mono">&lt;luct_step_branchless&gt;</span> bajo <span className="font-mono">-O3</span> y{' '}
+                  <span className="font-mono">-O0</span>), aduana <span className="font-mono">mod 504</span>, colisión{' '}
+                  <span className="font-mono">6-bit</span> (<span className="font-mono">64/64</span> biyección y momento),
+                  layout compacto <span className="font-mono">108 B</span> (motor runtime{' '}
+                  <span className="font-mono">992 B</span> en <span className="font-mono">uint64_t</span>,{' '}
+                  <span className="font-mono">N1..N6</span> y guarda <span className="font-mono">F7 = 0x00</span>) y red{' '}
+                  <span className="font-mono">LuctRed</span> (<span className="font-mono">2080 B</span>). Salida{' '}
+                  <span className="font-mono text-emerald-300">gcc -std=c99 -O3</span>:{' '}
+                  <span className="font-mono text-emerald-300">
+                    5/5 PASS · out = 124 · disp = 4 · periodo = 2 · fuzz 40k Δ = 0 · -O3 === -O0
+                  </span>
+                  .
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={downloadGithubZenodoReleaseZip}
+                  className="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Paquete GitHub + Zenodo (.ZIP)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadUnifiedAutomataH}
+                  className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/50 text-emerald-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>luct_automata.h</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadUnifiedAutomataC}
+                  className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/50 text-emerald-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>luct_automata.c</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadComparativeAuditReportMd}
+                  className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/50 text-amber-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>INFORME_AUDITORIA.md</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Bloque 2: Validación Viva del Núcleo 108 B (5/5 PASS + Traza t=0..14) */}
+          <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-mono">
+                  <span className="text-emerald-400 font-bold">
+                    {unifiedAudit.allPassed ? '5 / 5 PASS' : 'REVISAR'}
+                  </span>
+                  <span className="text-slate-500">·</span>
+                  <span className="text-cyan-300">
+                    Cruz ADN 20 B → 108 B · Ductos C3/C6 · Antirretorno C5 · Δ = 0
+                  </span>
+                </div>
+                <h2 className="text-sm sm:text-base font-semibold text-white">
+                  2. Validación de Conservación, Simetría C3/C6 y Traza t = 0..14
+                </h2>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-2 text-[11px] font-mono tabular-nums">
+              {unifiedAudit.tests.map((t) => (
+                <div key={t.id} className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-cyan-300 font-bold truncate">{t.id}</span>
+                    <span className={t.pass ? 'text-emerald-400 font-bold shrink-0' : 'text-rose-400 font-bold shrink-0'}>
+                      {t.pass ? 'PASS' : 'FAIL'}
+                    </span>
+                  </div>
+                  <div className="text-slate-300 truncate" title={t.measured}>
+                    {t.measured}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px] font-mono tabular-nums border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400">
+                    <th className="py-1.5 pr-2">Tick</th>
+                    <th className="py-1.5 pr-2">Inyec.</th>
+                    <th className="py-1.5 pr-2">Nivel / Bytes</th>
+                    <th className="py-1.5 pr-2 text-emerald-300">F6</th>
+                    <th className="py-1.5 pr-2 text-purple-300">F11</th>
+                    <th className="py-1.5 pr-2 text-cyan-300">C3/C6</th>
+                    <th className="py-1.5 pr-2">Otras</th>
+                    <th className="py-1.5 pr-2">Masa (Δ)</th>
+                    <th className="py-1.5 pr-2">mod 9</th>
+                    <th className="py-1.5">Evento de Expansión</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {unifiedAudit.growthTrace14.map((row) => (
+                    <tr key={row.tick} className="text-slate-200">
+                      <td className="py-1 pr-2 text-white font-bold">t={row.tick}</td>
+                      <td className="py-1 pr-2">+{row.injection}</td>
+                      <td className="py-1 pr-2 text-cyan-300">
+                        N{row.nivel} ({row.activeBytes} B)
+                      </td>
+                      <td className="py-1 pr-2 text-emerald-300 font-bold">{row.f6}</td>
+                      <td className="py-1 pr-2 text-purple-300 font-bold">{row.f11}</td>
+                      <td className="py-1 pr-2 text-cyan-300">
+                        {row.fluxC3}/{row.fluxC6}
+                      </td>
+                      <td className="py-1 pr-2">{row.otras}</td>
+                      <td className="py-1 pr-2">
+                        {row.totalMass} (Δ={row.delta})
+                      </td>
+                      <td className="py-1 pr-2">{row.f11Mod9}</td>
+                      <td className="py-1 text-slate-300">{row.eventText}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Bloque 3: Colisión 6-bit (64/64) y Aduana de Entrada 504 */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Auditoría exhaustiva LUT_COLISION6 */}
             <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-white">
-                  1. Auditoría Exhaustiva LUT_COLISION6 (64 estados)
+                  3a. Tabla Discreta FHP-I 6-bit (64 / 64 estados)
                 </h2>
                 <span className="text-xs font-mono text-emerald-400 font-bold">
                   {lutAudit.allPassed ? '64 / 64 EXACTA' : 'ERROR'}
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Verifica cada una de las 64 configuraciones posibles de 6 bits para comprobar masa
-                invariante (Test T0) y momento lineal nulo/conservado.
-              </p>
               <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                  <div className="text-slate-400">Conservación de Masa:</div>
+                  <div className="text-slate-400">Masa Conservada:</div>
                   <div className="text-lg font-bold text-emerald-300">
                     {lutAudit.massConservedCount} / {lutAudit.totalStates}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                  <div className="text-slate-400">Conservación de Momento:</div>
+                  <div className="text-slate-400">Momento Conservado:</div>
                   <div className="text-lg font-bold text-cyan-300">
                     {lutAudit.momentumConservedCount} / {lutAudit.totalStates}
                   </div>
@@ -1095,131 +1389,50 @@ export const FhpFluidSimulatorView: React.FC = () => {
               </div>
               <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-[11px] font-mono text-slate-300 space-y-1">
                 <div>
-                  Binaria +60°: 0x09 → 0x{LUT_COLISION6[0x09].toString(16).toUpperCase()} → 0x
+                  Binaria +60° (hex): 0x09 → 0x{LUT_COLISION6[0x09].toString(16).toUpperCase()} → 0x
                   {LUT_COLISION6[0x12].toString(16).toUpperCase()} → 0x
                   {LUT_COLISION6[0x24].toString(16).toUpperCase()}
                 </div>
                 <div>
-                  Triple 120°: 0x15 → 0x{LUT_COLISION6[0x15].toString(16).toUpperCase()} · 0x2A → 0x
+                  Triple 120° (hex): 0x15 → 0x{LUT_COLISION6[0x15].toString(16).toUpperCase()} · 0x2A → 0x
                   {LUT_COLISION6[0x2a].toString(16).toUpperCase()}
                 </div>
               </div>
             </div>
 
-            {/* Verificación del Kernel Plano 9B */}
             <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-white">
-                  2. Prueba en Vivo Motor Plano 9B (Branchless Cap. 4)
+                  3b. Sonda Aduana 504 (div 9, div 8, div 7)
                 </h2>
-                <button
-                  type="button"
-                  onClick={handleRunKernel9bAudit}
-                  className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer transition-colors"
-                >
-                  Ejecutar Prueba 9B
-                </button>
-              </div>
-              <p className="text-xs text-slate-400">
-                Ejecuta 9 pasos sin ramas de <span className="font-mono">luctStepBranchless</span>{' '}
-                sobre <span className="font-mono">Uint8Array(9)</span> verificando ciclo mod 7 y
-                registro octal <span className="font-mono">m_div8</span> (Negativo N10).
-              </p>
-              {kernel9bCheck ? (
-                <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums space-y-1.5">
-                  <div>
-                    t_mod7 (9 pasos):{' '}
-                    <span className="text-cyan-300">[{kernel9bCheck.ticksTMod7.join(', ')}]</span>
-                  </div>
-                  <div>
-                    m_div8: {kernel9bCheck.mDiv8Before} → {kernel9bCheck.mDiv8After} (cociente{' '}
-                    &gt;&gt; 3 = {kernel9bCheck.octalQ}, residuo &amp; 7 = {kernel9bCheck.octalR})
-                  </div>
-                  <div>
-                    1,000,000 vóxeles: {kernel9bCheck.flatMB1M.toFixed(3)} MB (9B) vs{' '}
-                    {kernel9bCheck.classicMB1M.toFixed(3)} MB (64B)
-                  </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-300 font-mono" htmlFor="aduana-n-input">
+                    N:
+                  </label>
+                  <input
+                    id="aduana-n-input"
+                    type="number"
+                    min={0}
+                    value={customSignalInput}
+                    onChange={(e) => setCustomSignalInput(e.target.value)}
+                    className="w-24 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono text-xs tabular-nums focus:outline-none focus:border-cyan-400"
+                  />
                 </div>
-              ) : (
-                <div className="p-3 rounded-lg bg-slate-900/50 border border-slate-800 text-xs text-slate-400 font-mono">
-                  Pulsa "Ejecutar Prueba 9B" para inspeccionar el vector en vivo.
+              </div>
+              <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums space-y-1.5">
+                <div className="text-cyan-300 font-bold">{aduanaProbe.estado}</div>
+                <div className="text-slate-300">
+                  base decimal: col (N mod 9) = {aduanaProbe.colMod9} · q (N &gt;&gt; 3) = {aduanaProbe.qOct} · r (N &amp; 7) = {aduanaProbe.rOct}
                 </div>
-              )}
-            </div>
-          </div>
-
-          {/* Banco de Pruebas BCI: Ancla 82, Complemento 44, División ÷8 y Primos Gemelos mod 6 */}
-          <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold text-white">
-                  3. Banco de Vectores BCI O(1) (Ancla 82 / 44, ÷8 y Primos Gemelos mod 6)
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Evaluación determinista entera de señales EEG/ADC según las invariantes de{' '}
-                  <span className="font-mono">luct_bci_engine.h</span> (82 &amp; 44 ={' '}
-                  {82 & 44}, 82 | 44 = {82 | 44}).
-                </p>
+                <div className="text-slate-300">
+                  base modular: N mod 7 = {aduanaProbe.tMod7} · N mod 504 = {aduanaProbe.mod504} · rango 0..4032 = {aduanaProbe.inRange ? 'OK' : 'EXCEDE'}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="text-xs text-slate-300 font-mono" htmlFor="bci-signal-input">
-                  signal_pos:
-                </label>
-                <input
-                  id="bci-signal-input"
-                  type="number"
-                  min={0}
-                  value={customSignalInput}
-                  onChange={(e) => setCustomSignalInput(e.target.value)}
-                  className="w-28 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono text-xs tabular-nums focus:outline-none focus:border-cyan-400"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs font-mono tabular-nums border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400">
-                    <th className="py-2 pr-3">Vector</th>
-                    <th className="py-2 pr-3">signal_pos</th>
-                    <th className="py-2 pr-3">÷8 (q / r / .m)</th>
-                    <th className="py-2 pr-3">mod 7</th>
-                    <th className="py-2 pr-3">mod 6</th>
-                    <th className="py-2 pr-3">raiz9</th>
-                    <th className="py-2 pr-3">Hamming</th>
-                    <th className="py-2 pr-3">Ortogonal 82</th>
-                    <th className="py-2">Estado Anclaje</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80">
-                  {bciVectors.map((row) => (
-                    <tr key={row.label} className="text-slate-200">
-                      <td className="py-2 pr-3 text-white font-semibold">{row.label}</td>
-                      <td className="py-2 pr-3">{row.signalPos}</td>
-                      <td className="py-2 pr-3">
-                        {row.quotientDiv8} / {row.remMod8} (.{String(row.fracMilli).padStart(3, '0')})
-                      </td>
-                      <td className="py-2 pr-3">{row.remMod7}</td>
-                      <td className="py-2 pr-3">
-                        {row.remMod6} ({row.twinStep})
-                      </td>
-                      <td className="py-2 pr-3 text-cyan-300">{row.digitalRoot9}</td>
-                      <td className="py-2 pr-3">{row.hammingPopcount}</td>
-                      <td className="py-2 pr-3">
-                        {row.anchor82Ortho ? (
-                          <span className="text-emerald-400">SÍ (== 0)</span>
-                        ) : (
-                          <span className="text-slate-400">NO ({row.signalPos & 82})</span>
-                        )}
-                      </td>
-                      <td className="py-2 text-amber-300">{row.anchorStatus}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           </div>
         </div>
+      ) : (
+        <Positional108bLabSection />
       )}
     </div>
   );

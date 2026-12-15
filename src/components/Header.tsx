@@ -56,7 +56,11 @@ export type NavTab =
   | 'npc_factory'
   | 'npc_dance_t0'
   | 'armonia_bio'
-  | 'fhp_fluid';
+  | 'fhp_fluid'
+  | 'escarabajo_config'
+  | 'escarabajo_operacion'
+  | 'voxel_cube_o1'
+  | 'audit_checklist';
 
 interface HeaderProps {
   activeTab: NavTab;
@@ -85,15 +89,19 @@ export function isOwnerEnvironment(): boolean {
 
 const COMMERCIAL_TABS: { id: NavTab; label: string; badge: string }[] = [
   { id: 'photo3d', label: '01. 🔮 Estudio Holograma 3D (Moldear & Pegar)', badge: '★ Estudio 3D' },
-  { id: 'stage', label: '02. 🎭 Mesa de Trabajo (Escenario & Fotogramas)', badge: 'Escenario' },
-  { id: 'npc_factory', label: '03. 🧍‍♂️ Hombre Basal & NPC Articulado', badge: 'Anatomía 3D' },
-  { id: 'npc_dance_t0', label: '03b. ⚙️ Taller Robótico & Microchips (Arduino / PLC)', badge: 'Chip 11/137' },
-  { id: 'armonia_bio', label: '04. 🎧 Apoyo Binaural (Estado 0)', badge: 'Binaural' },
-  { id: 'home', label: '05. 📊 Benchmark 1600:1 & Especificaciones', badge: 'Métricas' },
-  { id: 'fhp_fluid', label: '06. 🧪 Simulador de Fluidos FHP-I', badge: 'Programadores' },
+  { id: 'escarabajo_operacion', label: '02. 🪲 Escarabajo · Operando y Decisiones', badge: 'En Vivo' },
+  { id: 'stage', label: '03. 🎭 Mesa de Trabajo (Escenario & Fotogramas)', badge: 'Escenario' },
+  { id: 'npc_factory', label: '04. 🧍‍♂️ Hombre Basal & NPC Articulado', badge: 'Anatomía 3D' },
+  { id: 'npc_dance_t0', label: '04b. ⚙️ Taller Robótico & Microchips (Arduino / PLC)', badge: 'Chip 11/137' },
+  { id: 'armonia_bio', label: '05. 🎧 Apoyo Binaural (Estado 0)', badge: 'Binaural' },
+  { id: 'home', label: '06. 📊 Benchmark 1600:1 & Especificaciones', badge: 'Métricas' },
+  { id: 'fhp_fluid', label: '07. 🧪 Fluidos & Programadores (FHP-I)', badge: 'Programadores' },
+  { id: 'escarabajo_config', label: '08. ⚙️ Escarabajo · Configurar', badge: 'Configurar' },
 ];
 
 const INTERNAL_MATH_TABS: { id: NavTab; label: string; badge: string }[] = [
+  { id: 'audit_checklist', label: 'M0-A. ✅ Auditoría & Capacidad Real (648B)', badge: '19/19 Pliego' },
+  { id: 'voxel_cube_o1', label: 'M0-P. 🧊 Cubo 6 Caras O(1) (Proto)', badge: '9B · 142/857' },
   { id: 'bci_c_vault', label: 'M0. 📦 Bóveda Personal (Nuevo → Viejo)', badge: 'Boost/BCI/Roblox' },
   { id: 'tejido', label: 'M1. Matriz 48 Módulos (Hoja Madre)', badge: 'Privado' },
   { id: 'cerebro', label: 'M2. Célula Base Cell9 (9B)', badge: '72 bits' },
@@ -367,10 +375,24 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="whitespace-nowrap">🔮 1. Holograma 3D (Moldear &amp; Pegar)</span>
           </button>
 
-          {/* 2° MESA DE TRABAJO (TEATRO DE TÍTERES, TELÓN DE FONDO & FOTOGRAMAS) */}
+          {/* 2° ESCARABAJO · OPERANDO Y TOMANDO DECISIONES */}
+          <button
+            onClick={() => { setActiveTab('escarabajo_operacion'); setOpenDropdown(null); }}
+            title="02. Escarabajo · Operando y Decisiones: Simulación 3D, Ficha Técnica y CPU, Banco LC e interruptor causal"
+            className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
+              activeTab === 'escarabajo_operacion'
+                ? 'bg-cyan-400 border-white text-slate-950 font-black shadow-[0_0_15px_rgba(34,211,238,0.6)]'
+                : 'bg-slate-900/90 border-cyan-500/50 text-cyan-200 hover:border-cyan-300 hover:text-white font-bold'
+            }`}
+          >
+            <span className="text-sm">🪲</span>
+            <span className="whitespace-nowrap">2. Escarabajo · Operando</span>
+          </button>
+
+          {/* 3° MESA DE TRABAJO (TEATRO DE TÍTERES, TELÓN DE FONDO & FOTOGRAMAS) */}
           <button
             onClick={() => { setActiveTab('stage'); setOpenDropdown(null); }}
-            title="02. Mesa de Trabajo: Escenario estilo Teatro de Títeres con Telón de Fondo Rotatorio y Fotogramas A → B"
+            title="03. Mesa de Trabajo: Escenario estilo Teatro de Títeres con Telón de Fondo Rotatorio y Fotogramas A → B"
             className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
               activeTab === 'stage'
                 ? 'bg-teal-400 border-white text-slate-950 font-black shadow-[0_0_18px_rgba(45,212,191,0.6)]'
@@ -378,13 +400,13 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <span className="text-sm">🎭</span>
-            <span className="whitespace-nowrap">2. Mesa de Trabajo (Teatro &amp; Fotogramas)</span>
+            <span className="whitespace-nowrap">3. Mesa de Trabajo (Teatro &amp; Fotogramas)</span>
           </button>
 
-          {/* 3° HOMBRE BASAL & NPC ARTICULADO */}
+          {/* 4° HOMBRE BASAL & NPC ARTICULADO */}
           <button
             onClick={() => { setActiveTab('npc_factory'); setOpenDropdown(null); }}
-            title="03. Hombre Basal &amp; NPC: Modelo anatómico basal articulado para escenas y videos"
+            title="04. Hombre Basal &amp; NPC: Modelo anatómico basal articulado para escenas y videos"
             className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
               activeTab === 'npc_factory'
                 ? 'bg-amber-400 border-white text-slate-950 font-black shadow-[0_0_15px_rgba(251,191,36,0.5)]'
@@ -392,13 +414,13 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <span className="text-sm">🧍‍♂️</span>
-            <span className="whitespace-nowrap">3. Hombre Basal &amp; NPC</span>
+            <span className="whitespace-nowrap">4. Hombre Basal &amp; NPC</span>
           </button>
 
-          {/* 3B° TALLER MECÁNICO-ROBÓTICO Y MICROCHIPS CONTEXTUALES (11, 9, 137 + ARDUINO / C99) */}
+          {/* 4B° TALLER MECÁNICO-ROBÓTICO Y MICROCHIPS CONTEXTUALES (11, 9, 137 + ARDUINO / C99) */}
           <button
             onClick={() => { setActiveTab('npc_dance_t0'); setOpenDropdown(null); }}
-            title="03b. Taller Robótico &amp; Microchips: Piezas del Holograma 3D con Chips Posicionales (11, 9, 137), Odómetro, Posta y Exportación a Arduino (.INO) y C99"
+            title="04b. Taller Robótico &amp; Microchips: Piezas del Holograma 3D con Chips Posicionales (11, 9, 137), Odómetro, Posta y Exportación a Arduino (.INO) y C99"
             className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
               activeTab === 'npc_dance_t0'
                 ? 'bg-rose-400 border-white text-slate-950 font-black shadow-[0_0_16px_rgba(251,113,133,0.65)]'
@@ -406,13 +428,13 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <span className="text-sm">⚙️</span>
-            <span className="whitespace-nowrap">3b. Taller Robótico &amp; Microchips</span>
+            <span className="whitespace-nowrap">4b. Taller Robótico &amp; Microchips</span>
           </button>
 
-          {/* 4° APOYO BINAURAL (ESTADO 0 DE REPOSO) */}
+          {/* 5° APOYO BINAURAL (ESTADO 0 DE REPOSO) */}
           <button
             onClick={() => { setActiveTab('armonia_bio'); setOpenDropdown(null); }}
-            title="04. Apoyo Binaural &amp; Estado 0 de Reposo Corporal"
+            title="05. Apoyo Binaural &amp; Estado 0 de Reposo Corporal"
             className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
               activeTab === 'armonia_bio'
                 ? 'bg-emerald-400 border-white text-slate-950 font-black shadow-[0_0_18px_rgba(52,211,153,0.65)]'
@@ -420,13 +442,13 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <span className="text-sm">🎧</span>
-            <span className="whitespace-nowrap">4. Apoyo Binaural (Estado 0)</span>
+            <span className="whitespace-nowrap">5. Apoyo Binaural (Estado 0)</span>
           </button>
 
-          {/* 5° ESPECIFICACIONES, COMPARATIVAS Y DEMOSTRACIONES LUCT */}
+          {/* 6° ESPECIFICACIONES, COMPARATIVAS Y DEMOSTRACIONES LUCT */}
           <button
             onClick={() => { setActiveTab('home'); setOpenDropdown(null); }}
-            title="05. Benchmark 1600:1, Especificaciones Técnicas y Comparativas de Rendimiento"
+            title="06. Benchmark 1600:1, Especificaciones Técnicas y Comparativas de Rendimiento"
             className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
               isCommercialModuleActive
                 ? 'bg-indigo-400 border-white text-slate-950 font-black shadow-[0_0_15px_rgba(129,140,248,0.6)]'
@@ -434,13 +456,13 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <span className="text-sm">📊</span>
-            <span className="whitespace-nowrap">5. Benchmark &amp; Productos</span>
+            <span className="whitespace-nowrap">6. Benchmark &amp; Productos</span>
           </button>
 
-          {/* 6° SIMULADOR DE FLUIDOS FHP-I (ESPACIO PROGRAMADORES & PRUEBAS BCI) */}
+          {/* 7° FLUIDOS FHP-I Y ESPACIO PROGRAMADORES (108B / BCI / CUBO O(1)) */}
           <button
             onClick={() => { setActiveTab('fhp_fluid'); setOpenDropdown(null); }}
-            title="06. Simulador de Fluidos FHP-I en Z7* y Banco de Pruebas BCI para Programadores"
+            title="07. Programadores: Simulador de Fluidos FHP-I, Pruebas BCI, Motor Posicional 108B y Prototipo Cubo 6 Caras O(1)"
             className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
               activeTab === 'fhp_fluid'
                 ? 'bg-sky-400 border-white text-slate-950 font-black shadow-[0_0_15px_rgba(56,189,248,0.6)]'
@@ -448,7 +470,21 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <span className="text-sm">🧪</span>
-            <span className="whitespace-nowrap">Simulador de Fluidos FHP-I</span>
+            <span className="whitespace-nowrap">7. Fluidos &amp; Programadores</span>
+          </button>
+
+          {/* 8° ESCARABAJO · CONFIGURAR (ANATOMÍA, PUERTOS Y GRILLA ESPEJO DE ENTRADAS) */}
+          <button
+            onClick={() => { setActiveTab('escarabajo_config'); setOpenDropdown(null); }}
+            title="08. Escarabajo · Configurar: Anatomía dorsal, cableado de compuertas y Grilla Espejo Programable (GEP) para entradas"
+            className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
+              activeTab === 'escarabajo_config'
+                ? 'bg-emerald-400 border-white text-slate-950 font-black shadow-[0_0_15px_rgba(52,211,153,0.6)]'
+                : 'bg-slate-900/90 border-emerald-500/50 text-emerald-200 hover:border-emerald-300 hover:text-white font-bold'
+            }`}
+          >
+            <span className="text-sm">⚙️</span>
+            <span className="whitespace-nowrap">8. Escarabajo · Configurar</span>
           </button>
 
           {/* CARPETA PRIVADA EXCLUSIVA PARA EL PROPIETARIO (NELSON) */}
@@ -477,6 +513,26 @@ export const Header: React.FC<HeaderProps> = ({
                     <p className="text-slate-400 leading-snug">
                       Carpeta personal ordenada de <strong>más nuevo → más viejo</strong>. En el enlace público ningún visitante puede verla.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('audit_checklist');
+                        setOpenDropdown(null);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>✅ Auditoría &amp; Capacidad Real (LUCT 648B)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('voxel_cube_o1');
+                        setOpenDropdown(null);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-[10px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>🧊 Prototipo: Cubo 6 Caras O(1) (142/857)</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

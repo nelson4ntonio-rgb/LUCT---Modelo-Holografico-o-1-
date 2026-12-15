@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "Si utilizas este nucleo de automata celular C99 en investigacion o software, cita este repositorio."
+title: "LUCT Automata C99: Nucleo Unico de Automata Celular Posicional y Redes Conservativas"
+type: software
+authors:
+  - given-names: "Nelson"
+    family-names: "Investigacion LUCT / Informatica Cinetica"
+license: Apache-2.0
+keywords:
+  - cellular-automata
+  - c99
+  - branchless
+  - conservation-law
+  - fhp-lattice-gas
+  - reproducible-research
+version: "1.0.0"
+date-released: "2026-12-11"

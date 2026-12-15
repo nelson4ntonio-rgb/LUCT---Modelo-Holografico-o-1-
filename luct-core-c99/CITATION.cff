@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software or reproduce its deterministic C99 verification suite, please cite it using this metadata. Mint a Zenodo DOI via GitHub Release integration and populate the identifiers field once issued."
+title: "LUCT Core C99: Deterministic Positional Cellular Automaton & Branchless Z7* Kernels"
+type: software
+authors:
+  - name: "Nelson Antonio"
+    email: "nelson4ntonio@gmail.com"
+abstract: >-
+  Deterministic integer-only ANSI/ISO C99 positional cellular automaton and
+  reproducible verification suite implementing 9-byte cells, 64-byte L1 blocks,
+  108-byte and 432/648-byte toroidal containers, branchless hot paths verified via
+  objdump disassembly, discrete FHP-I hydrodynamics in Z7*, and bit-exact -O0/-O3
+  cross-checks under SHA-256 integrity seals.
+keywords:
+  - "cellular-automata"
+  - "c99"
+  - "branchless"
+  - "reproducible-research"
+  - "lattice-gas"
+  - "deterministic-simulation"
+license: Apache-2.0
+version: "1.0.0"
+date-released: "2026-12-11"
+# After connecting GitHub -> Zenodo and publishing v1.0.0, add your minted DOI below:
+# identifiers:
+#   - type: doi
+#     value: "10.5281/zenodo.XXXXXXX"

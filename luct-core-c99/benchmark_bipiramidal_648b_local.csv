@@ -1,0 +1,4 @@
+modulo,mediana_ns_paso,min_ns_paso,max_ns_paso,razon_speedup_vs_base,sink
+Bipyramid648_masked,357.285,353.126,415.535,2.158,16875
+Bipyramid648_branchless,2016.792,1994.042,3911.830,0.382,16875
+BaselineStruct_648B_double,770.945,748.805,857.221,1.000,23280

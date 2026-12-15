@@ -1,0 +1,21 @@
+{
+  "title": "LUCT Automata C99: Nucleo Unico de Automata Celular Posicional y Redes Conservativas",
+  "description": "Implementacion minima y sin duplicaciones en ANSI/ISO C99 del automata celular posicional LUCT: celula 9B branchless (0 saltos condicionales), empaque L1 64B, contenedor 108B configurable (N1..N6 o completo, F7 pedal o guarda 0x00), aduana mod 504, colision FHP-I de 6 bits y redes multi-contenedor conservativas (Delta = 0).",
+  "upload_type": "software",
+  "license": "Apache-2.0",
+  "creators": [
+    {
+      "name": "Nelson (Investigacion LUCT / Informatica Cinetica)"
+    }
+  ],
+  "keywords": [
+    "cellular-automata",
+    "C99",
+    "branchless",
+    "lattice-gas",
+    "conservation-law",
+    "reproducible-research"
+  ],
+  "version": "1.0.0",
+  "language": "spa"
+}

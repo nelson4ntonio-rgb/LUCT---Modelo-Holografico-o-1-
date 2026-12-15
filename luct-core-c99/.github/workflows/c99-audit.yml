@@ -1,0 +1,27 @@
+name: LUCT Core C99 Reproducible Audit
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  release:
+    types: [published]
+
+jobs:
+  verify-c99:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify toolchain versions
+        run: |
+          gcc --version
+          objdump --version | head -n 1
+          sha256sum --version | head -n 1
+
+      - name: Run deterministic build, branchless objdump audit, and SHA-256 verification
+        run: |
+          chmod +x reproducir.sh
+          ./reproducir.sh

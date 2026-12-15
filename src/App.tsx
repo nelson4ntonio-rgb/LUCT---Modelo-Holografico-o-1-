@@ -21,6 +21,10 @@ import { ConwayLuctBenchmarkView } from './components/ConwayLuctBenchmarkView';
 import { AuditoriaSistemasAncestralesView } from './components/AuditoriaSistemasAncestralesView';
 import { ArmoniaCineticaBioView } from './components/ArmoniaCineticaBioView';
 import { FhpFluidSimulatorView } from './components/FhpFluidSimulatorView';
+import { EscarabajoConfigStudioView } from './components/EscarabajoConfigStudioView';
+import { EscarabajoOperacionView } from './components/EscarabajoOperacionView';
+import { VoxelCubeAuditSection } from './components/VoxelCubeAuditSection';
+import { PrivateAuditCapacityChecklistView } from './components/PrivateAuditCapacityChecklistView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IngestPacket } from './kernel/luct_types';
 import { processKernelIngest } from './kernel/luct_engine';
@@ -49,7 +53,7 @@ const HAS_INTERNAL_MATH_FOLDER = Object.keys(internalMathModules).length > 0;
 
 export default function App() {
   const [isOwner] = useState<boolean>(() => isOwnerEnvironment());
-  const [activeTab, setActiveTab] = useState<NavTab>('photo3d');
+  const [activeTab, setActiveTab] = useState<NavTab>('escarabajo_operacion');
   const [editingActorId, setEditingActorId] = useState<string | null>(null);
   const [isMulticolorBg, setIsMulticolorBg] = useState<boolean>(true);
 
@@ -88,7 +92,13 @@ export default function App() {
 
       <ErrorBoundary fallbackTab={() => setActiveTab('photo3d')}>
         {/* Main Viewport Content */}
-        <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+        <main
+          className={
+            activeTab === 'escarabajo_operacion'
+              ? 'flex-1 max-w-[1680px] w-full mx-auto px-3 sm:px-5 py-3'
+              : 'flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8'
+          }
+        >
         {/* HOJA 05: ESPECIFICACIONES, COMPARATIVAS Y DEMOSTRACIONES LUCT */}
         {activeTab === 'home' && <InicioComercialView onNavigateTab={setActiveTab} />}
 
@@ -155,8 +165,22 @@ export default function App() {
           <AuditoriaSistemasAncestralesView onNavigateTab={setActiveTab} />
         )}
         {activeTab === 'fhp_fluid' && <FhpFluidSimulatorView />}
+        {activeTab === 'escarabajo_config' && (
+          <EscarabajoConfigStudioView
+            onNavigateToOperacion={() => setActiveTab('escarabajo_operacion')}
+          />
+        )}
+        {activeTab === 'escarabajo_operacion' && (
+          <EscarabajoOperacionView
+            onNavigateToConfig={() => setActiveTab('escarabajo_config')}
+          />
+        )}
 
         {/* CARPETA MATEMÁTICA PRIVADA (SOLO ACCESIBLE PARA EL PROPIETARIO) */}
+        {isOwner && activeTab === 'audit_checklist' && (
+          <PrivateAuditCapacityChecklistView onNavigateTab={setActiveTab} />
+        )}
+        {isOwner && activeTab === 'voxel_cube_o1' && <VoxelCubeAuditSection />}
         {isOwner && activeTab === 'bci_c_vault' && BciEmbeddedEngineVaultView && (
           <BciEmbeddedEngineVaultView />
         )}
@@ -218,34 +242,46 @@ export default function App() {
             1. 🔮 Holograma 3D
           </button>
           <button
+            onClick={() => setActiveTab('escarabajo_operacion')}
+            className="hover:text-cyan-300 font-semibold text-cyan-400 transition-colors cursor-pointer"
+          >
+            2. 🪲 Escarabajo · Operando
+          </button>
+          <button
             onClick={() => setActiveTab('stage')}
             className="hover:text-teal-300 font-semibold text-teal-400 transition-colors cursor-pointer"
           >
-            2. 🎭 Mesa de Trabajo (Teatro)
+            3. 🎭 Mesa de Trabajo (Teatro)
           </button>
           <button
             onClick={() => setActiveTab('npc_factory')}
             className="hover:text-amber-300 font-semibold text-amber-400 transition-colors cursor-pointer"
           >
-            3. 🧍‍♂️ Hombre Basal &amp; NPC
+            4. 🧍‍♂️ Hombre Basal &amp; NPC
           </button>
           <button
             onClick={() => setActiveTab('armonia_bio')}
             className="hover:text-emerald-300 font-bold text-emerald-400 transition-colors cursor-pointer"
           >
-            4. 🎧 Apoyo Binaural
+            5. 🎧 Apoyo Binaural
           </button>
           <button
             onClick={() => setActiveTab('home')}
             className="hover:text-indigo-300 font-semibold text-indigo-400 transition-colors cursor-pointer"
           >
-            5. 📊 Especificaciones
+            6. 📊 Especificaciones
           </button>
           <button
             onClick={() => setActiveTab('fhp_fluid')}
             className="hover:text-sky-300 font-semibold text-sky-400 transition-colors cursor-pointer"
           >
-            6. 🧪 Simulador de Fluidos FHP-I
+            7. 🧪 Fluidos &amp; Programadores
+          </button>
+          <button
+            onClick={() => setActiveTab('escarabajo_config')}
+            className="hover:text-emerald-300 font-semibold text-emerald-400 transition-colors cursor-pointer"
+          >
+            8. ⚙️ Escarabajo · Configurar
           </button>
           <a
             href="https://www.paypal.com/donate/?business=nelson4ntonio%40gmail.com&currency_code=USD&item_name=Apoyo+Desarrollo+Motor+Determinista+O(1)+%26+Presets"

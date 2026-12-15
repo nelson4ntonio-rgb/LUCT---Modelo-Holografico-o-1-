@@ -1,0 +1,24 @@
+{
+  "title": "LUCT Core C99: Deterministic Positional Cellular Automaton & Branchless Z7* Kernels",
+  "description": "Deterministic integer-only ANSI/ISO C99 suite for positional cellular automata (9B cell, 64B L1 block, 108B/432B/648B toroidal containers), branchless step kernels verified via objdump disassembly, FHP-I Z7* hydrodynamics, negative falsification controls (CN1-CN5), and deterministic SHA-256 verification via reproducir.sh.",
+  "upload_type": "software",
+  "license": "Apache-2.0",
+  "access_right": "open",
+  "creators": [
+    {
+      "name": "Nelson Antonio",
+      "affiliation": "Informática Cinética / Proyecto LUCT"
+    }
+  ],
+  "keywords": [
+    "LUCT",
+    "C99",
+    "cellular-automata",
+    "branchless",
+    "deterministic-computing",
+    "Z7*",
+    "lattice-gas",
+    "reproducible-research"
+  ],
+  "notes": "Reproduce all binaries, branchless objdump checks, -O0/-O3 parity checks, and SHA-256 manifests with: bash reproducir.sh"
+}

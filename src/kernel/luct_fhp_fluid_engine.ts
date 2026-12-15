@@ -17,12 +17,19 @@
  */
 
 export type FhpCollisionMode = 'deterministic' | 'stochastic';
-export type FhpObstaclePreset = 'poiseuille' | 'throat' | 'block';
+export type FhpObstaclePreset =
+  | 'poiseuille'
+  | 'throat'
+  | 'block'
+  | 'bipolar'
+  | 'rotor_free'
+  | 'rotor_clutch'
+  | 'telar_f5f7_f6';
 
-export const FHP_DEFAULT_NX = 128;
+export const FHP_DEFAULT_NX = 320;
 export const FHP_DEFAULT_NY = 64;
 export const FHP_DEFAULT_DENSITY = 0.30;
-export const FHP_DEFAULT_FORCING_PERMILLE = 2; // 2‰ = 0.2% fuerza corporal (bajo número de Mach -> Poiseuille R² ~ 0.98–0.996)
+export const FHP_DEFAULT_FORCING_PERMILLE = 1.5; // 0.15% = 15/10000 fuerza corporal (bajo número de Mach -> Poiseuille R² >= 0.985)
 
 /** Desplazamientos directores en retícula hexagonal (fhp_poiseuille.c) */
 export const FHP_DX: readonly number[] = [1, 0, -1, -1, -1, 0];
@@ -122,8 +129,14 @@ export interface FhpSimulationState {
   grid: Uint8Array;
   nextGrid: Uint8Array;
   walls: Uint8Array;
+  /** Máscara local O(1) de dirección de forzado por nodo: +1 (+X), -1 (-X), 0 (sin forzado) */
+  forcingZone: Int8Array;
+  preset: FhpObstaclePreset;
+  clutchEngaged: boolean;
   uInstant: Float64Array;
   uAccum: Float64Array;
+  vGateLeftAccum: number;
+  vGateRightAccum: number;
   avgSamples: number;
   stepCount: number;
   initialParticles: number;
@@ -135,6 +148,7 @@ export interface FhpSimulationState {
 
 export interface FhpPoiseuilleStats {
   stepCount: number;
+  avgSamples: number;
   initialParticles: number;
   currentParticles: number;
   deltaParticles: number;
@@ -148,6 +162,12 @@ export interface FhpPoiseuilleStats {
   fluidNodeCount: number;
   wallNodeCount: number;
   throatFluxRatio: number;
+  uSupPeak: number;
+  uInfPeak: number;
+  uExternalChannel: number;
+  torqueMetric: number;
+  vGateLeft: number;
+  vGateRight: number;
 }
 
 /** Conteo global de partículas en la malla (Test T0: popcount) */
@@ -163,14 +183,18 @@ export function contarParticulasFhp(grid: Uint8Array): number {
   return total;
 }
 
-/** Construye la máscara de paredes rígidas según el preset geométrico */
-export function applyObstaclePresetToWalls(
+/** Construye la máscara de paredes rígidas y la máscara local O(1) de forzado según el preset */
+export function applyPresetGeometry(
   walls: Uint8Array,
+  forcingZone: Int8Array | null,
   nx: number,
   ny: number,
-  preset: FhpObstaclePreset
+  preset: FhpObstaclePreset,
+  clutchEngaged = true
 ): void {
   walls.fill(0);
+  if (forcingZone) forcingZone.fill(0);
+
   // Paredes rígidas superior e inferior del canal (y = 0 e y = NY - 1)
   for (let x = 0; x < nx; x++) {
     walls[x] = 1;
@@ -188,6 +212,13 @@ export function applyObstaclePresetToWalls(
         walls[(ny - 1 - y) * nx + x] = 1;
       }
     }
+    if (forcingZone) {
+      for (let y = 1; y < ny - 1; y++) {
+        for (let x = 0; x < nx; x++) {
+          if (walls[y * nx + x] === 0) forcingZone[y * nx + x] = 1;
+        }
+      }
+    }
   } else if (preset === 'block') {
     // Bloque sólido en el centro del canal
     const xStart = Math.floor(nx * 0.34);
@@ -201,7 +232,147 @@ export function applyObstaclePresetToWalls(
         }
       }
     }
+    if (forcingZone) {
+      for (let y = 1; y < ny - 1; y++) {
+        for (let x = 0; x < nx; x++) {
+          if (walls[y * nx + x] === 0) forcingZone[y * nx + x] = 1;
+        }
+      }
+    }
+  } else if (preset === 'bipolar') {
+    // Canal dipolar periódico: tabique F7 central (y = 31..32), +X arriba, -X abajo
+    const yGuardTop = Math.floor(ny / 2) - 1;
+    const yGuardBot = Math.floor(ny / 2);
+    for (let x = 0; x < nx; x++) {
+      walls[yGuardTop * nx + x] = 1;
+      walls[yGuardBot * nx + x] = 1;
+    }
+    if (forcingZone) {
+      for (let y = 1; y < yGuardTop; y++) {
+        for (let x = 0; x < nx; x++) forcingZone[y * nx + x] = 1;
+      }
+      for (let y = yGuardBot + 1; y < ny - 1; y++) {
+        for (let x = 0; x < nx; x++) forcingZone[y * nx + x] = -1;
+      }
+    }
+  } else if (preset === 'rotor_free') {
+    // Rotor cerrado (Rodamiento libre): paredes en x=0 y x=nx-1, tabique F7 central y compuertas F6 abiertas
+    const yGuardTop = Math.floor(ny / 2) - 1;
+    const yGuardBot = Math.floor(ny / 2);
+    const gateW = Math.min(18, Math.floor(nx * 0.06));
+    const xBaffleStart = gateW;
+    const xBaffleEnd = nx - 1 - gateW;
+
+    for (let y = 0; y < ny; y++) {
+      walls[y * nx + 0] = 1;
+      walls[y * nx + (nx - 1)] = 1;
+    }
+    for (let x = xBaffleStart; x <= xBaffleEnd; x++) {
+      walls[yGuardTop * nx + x] = 1;
+      walls[yGuardBot * nx + x] = 1;
+    }
+    if (forcingZone) {
+      for (let y = 1; y < yGuardTop; y++) {
+        for (let x = xBaffleStart; x <= xBaffleEnd; x++) forcingZone[y * nx + x] = 1;
+      }
+      for (let y = yGuardBot + 1; y < ny - 1; y++) {
+        for (let x = xBaffleStart; x <= xBaffleEnd; x++) forcingZone[y * nx + x] = -1;
+      }
+    }
+  } else if (preset === 'rotor_clutch') {
+    // Rotor superior (y=1..42) con chaveta en y=43 acoplada a canal externo sin forzado (y=44..62)
+    const xBoxStart = 15;
+    const xBoxEnd = nx - 16;
+    const xBaffleStart = 32;
+    const xBaffleEnd = nx - 33;
+    const yBaffleTop = 21;
+    const yBaffleBot = 22;
+    const yRim = 43;
+    const xClutchStart = 40;
+    const xClutchEnd = nx - 40;
+
+    for (let y = 1; y <= yRim; y++) {
+      walls[y * nx + xBoxStart] = 1;
+      walls[y * nx + xBoxEnd] = 1;
+    }
+    for (let x = xBaffleStart; x <= xBaffleEnd; x++) {
+      walls[yBaffleTop * nx + x] = 1;
+      walls[yBaffleBot * nx + x] = 1;
+    }
+    for (let x = xBoxStart; x <= xBoxEnd; x++) {
+      const inWindow = x >= xClutchStart && x <= xClutchEnd;
+      if (!clutchEngaged || !inWindow) {
+        walls[yRim * nx + x] = 1;
+      }
+    }
+    if (forcingZone) {
+      for (let y = 1; y < yBaffleTop; y++) {
+        for (let x = xBaffleStart; x <= xBaffleEnd; x++) forcingZone[y * nx + x] = 1;
+      }
+      for (let y = yBaffleBot + 1; y < yRim; y++) {
+        for (let x = xBaffleStart; x <= xBaffleEnd; x++) forcingZone[y * nx + x] = -1;
+      }
+      // Canal externo y=44..ny-2 permanece estrictamente en 0% forzado (forcingZone = 0)
+    }
+  } else if (preset === 'telar_f5f7_f6') {
+    // Telar Toroidal 12x9 adaptado a retícula FHP-I:
+    // - C1 (x=0..2) y C9 (x=nx-3..nx-1): paredes laterales de confinamiento casi sólido en C2..C8
+    // - F6 ecuatorial (yGuardTop..yGuardBot) con válvula central (F6, C5) y dos ductos laterales de pedaleo directo F5 <-> F7
+    const yGuardTop = Math.floor(ny / 2) - 1;
+    const yGuardBot = Math.floor(ny / 2);
+    const xC1End = 2;
+    const xC9Start = nx - 3;
+    const xPedL0 = 18;
+    const xPedL1 = 40;
+    const xPedR0 = nx - 41;
+    const xPedR1 = nx - 19;
+    const xMid = Math.floor(nx / 2);
+    const xC5Half = 10;
+
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x <= xC1End; x++) walls[y * nx + x] = 1;
+      for (let x = xC9Start; x < nx; x++) walls[y * nx + x] = 1;
+    }
+
+    for (let x = xC1End + 1; x < xC9Start; x++) {
+      const inLeftPedaleo = x >= xPedL0 && x <= xPedL1;
+      const inRightPedaleo = x >= xPedR0 && x <= xPedR1;
+      const inValveC5 = x >= xMid - xC5Half && x <= xMid + xC5Half;
+      if (!inLeftPedaleo && !inRightPedaleo && !inValveC5) {
+        walls[yGuardTop * nx + x] = 1;
+        walls[yGuardBot * nx + x] = 1;
+      }
+    }
+
+    if (forcingZone) {
+      for (let y = 1; y < yGuardTop; y++) {
+        for (let x = xC1End + 1; x < xC9Start; x++) {
+          if (walls[y * nx + x] === 0) forcingZone[y * nx + x] = 1;
+        }
+      }
+      for (let y = yGuardBot + 1; y < ny - 1; y++) {
+        for (let x = xC1End + 1; x < xC9Start; x++) {
+          if (walls[y * nx + x] === 0) forcingZone[y * nx + x] = -1;
+        }
+      }
+    }
+  } else {
+    // 'poiseuille' limpio
+    if (forcingZone) {
+      for (let y = 1; y < ny - 1; y++) {
+        for (let x = 0; x < nx; x++) forcingZone[y * nx + x] = 1;
+      }
+    }
   }
+}
+
+export function applyObstaclePresetToWalls(
+  walls: Uint8Array,
+  nx: number,
+  ny: number,
+  preset: FhpObstaclePreset
+): void {
+  applyPresetGeometry(walls, null, nx, ny, preset, true);
 }
 
 /**
@@ -257,6 +428,7 @@ export function createFhpSimulation(options?: {
   forcingPermille?: number;
   mode?: FhpCollisionMode;
   preset?: FhpObstaclePreset;
+  clutchEngaged?: boolean;
   seed?: number;
 }): FhpSimulationState {
   const nx = options?.nx ?? FHP_DEFAULT_NX;
@@ -265,14 +437,16 @@ export function createFhpSimulation(options?: {
   const forcingPermille = options?.forcingPermille ?? FHP_DEFAULT_FORCING_PERMILLE;
   const mode = options?.mode ?? 'deterministic';
   const preset = options?.preset ?? 'poiseuille';
+  const clutchEngaged = options?.clutchEngaged ?? true;
   let rng = (options?.seed ?? 123456789) >>> 0;
 
   const totalNodes = nx * ny;
   const grid = new Uint8Array(totalNodes);
   const nextGrid = new Uint8Array(totalNodes);
   const walls = new Uint8Array(totalNodes);
+  const forcingZone = new Int8Array(totalNodes);
 
-  applyObstaclePresetToWalls(walls, nx, ny, preset);
+  applyPresetGeometry(walls, forcingZone, nx, ny, preset, clutchEngaged);
 
   const threshold = Math.max(1, Math.min(99, Math.round(density * 100)));
   for (let y = 1; y < ny - 1; y++) {
@@ -298,8 +472,13 @@ export function createFhpSimulation(options?: {
     grid,
     nextGrid,
     walls,
+    forcingZone,
+    preset,
+    clutchEngaged,
     uInstant: new Float64Array(ny),
     uAccum: new Float64Array(ny),
+    vGateLeftAccum: 0,
+    vGateRightAccum: 0,
     avgSamples: 0,
     stepCount: 0,
     initialParticles,
@@ -360,8 +539,9 @@ export function setFhpObstaclePreset(
   sim: FhpSimulationState,
   preset: FhpObstaclePreset
 ): void {
-  const { nx, ny, walls, grid } = sim;
-  applyObstaclePresetToWalls(walls, nx, ny, preset);
+  const { nx, ny, walls, forcingZone, grid } = sim;
+  sim.preset = preset;
+  applyPresetGeometry(walls, forcingZone, nx, ny, preset, sim.clutchEngaged);
   for (let y = 1; y < ny - 1; y++) {
     for (let x = 0; x < nx; x++) {
       const idx = y * nx + x;
@@ -372,12 +552,42 @@ export function setFhpObstaclePreset(
   }
   sim.currentParticles = contarParticulasFhp(grid);
   sim.uAccum.fill(0);
+  sim.vGateLeftAccum = 0;
+  sim.vGateRightAccum = 0;
+  sim.avgSamples = 0;
+}
+
+/** Acopla o desacopla en vivo la chaveta del rotor (ventana y = 43) conservando masa Test T0 */
+export function setFhpClutchEngaged(sim: FhpSimulationState, engaged: boolean): void {
+  sim.clutchEngaged = engaged;
+  if (sim.preset !== 'rotor_clutch') return;
+  const { nx, ny, walls, grid } = sim;
+  const yRim = 43;
+  const xClutchStart = 40;
+  const xClutchEnd = nx - 40;
+  for (let x = xClutchStart; x <= xClutchEnd; x++) {
+    const idx = yRim * nx + x;
+    if (engaged) {
+      walls[idx] = 0;
+    } else {
+      walls[idx] = 1;
+      if (grid[idx] !== 0) {
+        evacuateCellParticles(grid, walls, nx, ny, x, yRim);
+      }
+    }
+  }
+  sim.currentParticles = contarParticulasFhp(grid);
+  sim.uAccum.fill(0);
+  sim.vGateLeftAccum = 0;
+  sim.vGateRightAccum = 0;
   sim.avgSamples = 0;
 }
 
 /** Reinicia la ventana de promediado del perfil u_x(y) */
 export function resetFhpAveragingWindow(sim: FhpSimulationState): void {
   sim.uAccum.fill(0);
+  sim.vGateLeftAccum = 0;
+  sim.vGateRightAccum = 0;
   sim.avgSamples = 0;
 }
 
@@ -389,13 +599,13 @@ export function resetFhpAveragingWindow(sim: FhpSimulationState): void {
  * 3. Intercambio de doble búfer Uint8Array y medición del perfil longitudinal u_x(y).
  */
 export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
-  const { nx, ny, walls, uInstant, uAccum } = sim;
+  const { nx, ny, walls, forcingZone, uInstant, uAccum } = sim;
   let { grid, nextGrid, rng } = sim;
-  const forcing = Math.max(0, Math.min(1000, sim.forcingPermille | 0));
+  const forcing10k = Math.max(0, Math.min(10000, Math.round(sim.forcingPermille * 10)));
   const isDeterministic = sim.mode === 'deterministic';
 
   for (let st = 0; st < steps; st++) {
-    // 1. Colisión local mediante LUT + forzado longitudinal
+    // 1. Colisión local mediante LUT + forzado longitudinal O(1) por máscara nodal
     for (let y = 1; y < ny - 1; y++) {
       const rowOff = y * nx;
       for (let x = 0; x < nx; x++) {
@@ -418,39 +628,105 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
           }
         }
 
-        if ((s & 0x01) === 0 && (s & 0x08) !== 0) {
-          rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-          if (rng % 1000 < forcing) {
-            s = (s & ~0x08) | 0x01;
+        const fz = forcingZone[idx];
+        if (fz > 0) {
+          if ((s & 0x01) === 0 && (s & 0x08) !== 0) {
+            rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+            if (rng % 10000 < forcing10k) {
+              s = (s & ~0x08) | 0x01;
+            }
+          }
+        } else if (fz < 0) {
+          if ((s & 0x08) === 0 && (s & 0x01) !== 0) {
+            rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+            if (rng % 10000 < forcing10k) {
+              s = (s & ~0x01) | 0x08;
+            }
           }
         }
         grid[idx] = s;
       }
     }
 
-    // 2. Propagación hexagonal con rebote bounce-back en paredes y obstáculos
+    // 2. Propagación hexagonal desenrollada (k=0..5) con rebote bounce-back
     nextGrid.fill(0);
     for (let y = 0; y < ny; y++) {
       const shift = y & 1;
       const rowOff = y * nx;
+      const rowUp = (y + 1) * nx;
+      const rowDn = (y - 1) * nx;
+      const yUpWall = y + 1 >= ny - 1;
+      const yDnWall = y - 1 <= 0;
+
       for (let x = 0; x < nx; x++) {
         const idx = rowOff + x;
         const s = grid[idx];
         if (s === 0) continue;
 
-        for (let k = 0; k < 6; k++) {
-          if (((s >> k) & 1) !== 0) {
-            const dx = k === 1 || k === 2 || k === 4 || k === 5 ? FHP_DX[k] + shift : FHP_DX[k];
-            let nxPos = x + dx;
-            if (nxPos < 0) nxPos += nx;
-            else if (nxPos >= nx) nxPos -= nx;
-            const nyPos = y + FHP_DY[k];
-
-            if (nyPos <= 0 || nyPos >= ny - 1 || walls[nyPos * nx + nxPos] !== 0) {
-              nextGrid[idx] |= 1 << FHP_REBOTE[k];
-            } else {
-              nextGrid[nyPos * nx + nxPos] |= 1 << k;
-            }
+        // k = 0: dx = +1, dy = 0, rebote = 3 (bit 0x08)
+        if (s & 0x01) {
+          const nx0 = x + 1 < nx ? x + 1 : 0;
+          const t0 = rowOff + nx0;
+          if (y <= 0 || y >= ny - 1 || walls[t0] !== 0) {
+            nextGrid[idx] |= 0x08;
+          } else {
+            nextGrid[t0] |= 0x01;
+          }
+        }
+        // k = 1: dx = shift, dy = +1, rebote = 4 (bit 0x10)
+        if (s & 0x02) {
+          const nx1 = x + shift < nx ? x + shift : 0;
+          if (yUpWall) {
+            nextGrid[idx] |= 0x10;
+          } else {
+            const t1 = rowUp + nx1;
+            if (walls[t1] !== 0) nextGrid[idx] |= 0x10;
+            else nextGrid[t1] |= 0x02;
+          }
+        }
+        // k = 2: dx = shift - 1, dy = +1, rebote = 5 (bit 0x20)
+        if (s & 0x04) {
+          const rx2 = x + shift - 1;
+          const nx2 = rx2 < 0 ? rx2 + nx : rx2;
+          if (yUpWall) {
+            nextGrid[idx] |= 0x20;
+          } else {
+            const t2 = rowUp + nx2;
+            if (walls[t2] !== 0) nextGrid[idx] |= 0x20;
+            else nextGrid[t2] |= 0x04;
+          }
+        }
+        // k = 3: dx = -1, dy = 0, rebote = 0 (bit 0x01)
+        if (s & 0x08) {
+          const nx3 = x > 0 ? x - 1 : nx - 1;
+          const t3 = rowOff + nx3;
+          if (y <= 0 || y >= ny - 1 || walls[t3] !== 0) {
+            nextGrid[idx] |= 0x01;
+          } else {
+            nextGrid[t3] |= 0x08;
+          }
+        }
+        // k = 4: dx = shift - 1, dy = -1, rebote = 1 (bit 0x02)
+        if (s & 0x10) {
+          const rx4 = x + shift - 1;
+          const nx4 = rx4 < 0 ? rx4 + nx : rx4;
+          if (yDnWall) {
+            nextGrid[idx] |= 0x02;
+          } else {
+            const t4 = rowDn + nx4;
+            if (walls[t4] !== 0) nextGrid[idx] |= 0x02;
+            else nextGrid[t4] |= 0x10;
+          }
+        }
+        // k = 5: dx = shift, dy = -1, rebote = 2 (bit 0x04)
+        if (s & 0x20) {
+          const nx5 = x + shift < nx ? x + shift : 0;
+          if (yDnWall) {
+            nextGrid[idx] |= 0x04;
+          } else {
+            const t5 = rowDn + nx5;
+            if (walls[t5] !== 0) nextGrid[idx] |= 0x04;
+            else nextGrid[t5] |= 0x20;
           }
         }
       }
@@ -486,6 +762,57 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
       uInstant[y] = uRow;
       uAccum[y] += uRow;
     }
+
+    if (
+      sim.preset === 'rotor_free' ||
+      sim.preset === 'rotor_clutch' ||
+      sim.preset === 'telar_f5f7_f6'
+    ) {
+      const xL0 = sim.preset === 'rotor_free' ? 1 : sim.preset === 'telar_f5f7_f6' ? 18 : 16;
+      const xL1 = sim.preset === 'rotor_free' ? 17 : sim.preset === 'telar_f5f7_f6' ? 40 : 31;
+      const xR0 =
+        sim.preset === 'rotor_free'
+          ? nx - 18
+          : sim.preset === 'telar_f5f7_f6'
+          ? nx - 41
+          : nx - 32;
+      const xR1 =
+        sim.preset === 'rotor_free'
+          ? nx - 2
+          : sim.preset === 'telar_f5f7_f6'
+          ? nx - 19
+          : nx - 17;
+      const yG0 =
+        sim.preset === 'rotor_free' || sim.preset === 'telar_f5f7_f6'
+          ? Math.floor(ny / 2) - 1
+          : 21;
+      const yG1 =
+        sim.preset === 'rotor_free' || sim.preset === 'telar_f5f7_f6'
+          ? Math.floor(ny / 2)
+          : 22;
+      let vL = 0;
+      let vR = 0;
+      let cntL = 0;
+      let cntR = 0;
+      for (let y = yG0; y <= yG1; y++) {
+        for (let x = xL0; x <= xL1; x++) {
+          const idx = y * nx + x;
+          if (walls[idx] !== 0) continue;
+          const s = grid[idx];
+          vL += 0.866 * (((s >> 1) & 1) + ((s >> 2) & 1) - ((s >> 4) & 1) - ((s >> 5) & 1));
+          cntL++;
+        }
+        for (let x = xR0; x <= xR1; x++) {
+          const idx = y * nx + x;
+          if (walls[idx] !== 0) continue;
+          const s = grid[idx];
+          vR += 0.866 * (((s >> 1) & 1) + ((s >> 2) & 1) - ((s >> 4) & 1) - ((s >> 5) & 1));
+          cntR++;
+        }
+      }
+      if (cntL > 0) sim.vGateLeftAccum += vL / cntL;
+      if (cntR > 0) sim.vGateRightAccum += vR / cntR;
+    }
     sim.avgSamples++;
   }
 
@@ -500,7 +827,7 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
  * directamente desde los acumuladores reales de la simulación.
  */
 export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuilleStats {
-  const { nx, ny, uAccum, uInstant, avgSamples, walls, grid } = sim;
+  const { nx, ny, uAccum, uInstant, avgSamples, walls, grid, preset } = sim;
   const uProfile = new Float64Array(ny);
   const uTheoretical = new Float64Array(ny);
 
@@ -509,32 +836,79 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     uProfile[y] = avgSamples > 0 ? uAccum[y] * invSamples : uInstant[y];
   }
 
-  const yMid = Math.floor(ny / 2);
-  const uMax = Math.max(0, uProfile[yMid]);
-
+  let uMax = 0;
   let uMean = 0;
-  for (let y = 1; y < ny - 1; y++) {
-    uMean += uProfile[y];
-  }
-  uMean /= ny - 2;
+  let rSquared = 0;
+  let uRatioMaxMean = 0;
 
-  const span = ny - 2;
-  const a = -4.0 * uMax / (span * span);
-  let ssTot = 0;
-  let ssRes = 0;
-  for (let y = 1; y < ny - 1; y++) {
-    const yc = y - (ny - 1) / 2.0;
-    let ut = uMax + a * yc * yc;
-    if (ut < 0) ut = 0;
-    uTheoretical[y] = ut;
-    ssRes += (uProfile[y] - ut) * (uProfile[y] - ut);
-    ssTot += (uProfile[y] - uMean) * (uProfile[y] - uMean);
-  }
+  if (preset === 'bipolar' || preset === 'telar_f5f7_f6') {
+    const yGuardTop = Math.floor(ny / 2) - 1;
+    const yGuardBot = Math.floor(ny / 2);
+    const ySupCenter = Math.floor(yGuardTop / 2);
+    const uSupCenter = Math.max(0, uProfile[ySupCenter]);
+    uMax = uSupCenter;
 
-  const rawR2 = ssTot > 1e-9 ? 1.0 - ssRes / ssTot : 0;
-  const rSquared = Math.max(-9.9999, Math.min(1.0, rawR2));
-  const rawRatio = Math.abs(uMean) > 1e-4 ? uMax / uMean : 0;
-  const uRatioMaxMean = Math.max(-9.999, Math.min(9.999, rawRatio));
+    let supMean = 0;
+    const supSpan = yGuardTop - 1;
+    for (let y = 1; y < yGuardTop; y++) {
+      supMean += uProfile[y];
+    }
+    supMean /= Math.max(1, supSpan);
+
+    let ssTot = 0;
+    let ssRes = 0;
+    const halfSup = supSpan / 2.0;
+    for (let y = 1; y < yGuardTop; y++) {
+      const yc = y - (yGuardTop / 2.0);
+      const ut = Math.max(0, uSupCenter * (1.0 - (yc * yc) / (halfSup * halfSup)));
+      uTheoretical[y] = ut;
+      ssRes += (uProfile[y] - ut) * (uProfile[y] - ut);
+      ssTot += (uProfile[y] - supMean) * (uProfile[y] - supMean);
+    }
+
+    const yInfCenter = yGuardBot + 1 + Math.floor((ny - 2 - yGuardBot) / 2);
+    const uInfAmp = Math.max(0, -uProfile[yInfCenter]);
+    const infSpan = ny - 2 - yGuardBot;
+    const halfInf = infSpan / 2.0;
+    for (let y = yGuardBot + 1; y < ny - 1; y++) {
+      const yc = y - (yGuardBot + 1 + (ny - 2)) / 2.0;
+      uTheoretical[y] = -Math.max(0, uInfAmp * (1.0 - (yc * yc) / (halfInf * halfInf)));
+    }
+
+    for (let y = 1; y < ny - 1; y++) {
+      uMean += uProfile[y];
+    }
+    uMean /= Math.max(1, ny - 2);
+    const rawR2 = ssTot > 1e-9 ? 1.0 - ssRes / ssTot : 0;
+    rSquared = Math.max(-9.9999, Math.min(1.0, rawR2));
+    uRatioMaxMean = Math.abs(supMean) > 1e-4 ? uSupCenter / supMean : 0;
+  } else {
+    const yMid = Math.floor(ny / 2);
+    uMax = Math.max(0, uProfile[yMid]);
+
+    for (let y = 1; y < ny - 1; y++) {
+      uMean += uProfile[y];
+    }
+    uMean /= ny - 2;
+
+    const span = ny - 2;
+    const a = (-4.0 * uMax) / (span * span);
+    let ssTot = 0;
+    let ssRes = 0;
+    for (let y = 1; y < ny - 1; y++) {
+      const yc = y - (ny - 1) / 2.0;
+      let ut = uMax + a * yc * yc;
+      if (ut < 0) ut = 0;
+      uTheoretical[y] = ut;
+      ssRes += (uProfile[y] - ut) * (uProfile[y] - ut);
+      ssTot += (uProfile[y] - uMean) * (uProfile[y] - uMean);
+    }
+
+    const rawR2 = ssTot > 1e-9 ? 1.0 - ssRes / ssTot : 0;
+    rSquared = Math.max(-9.9999, Math.min(1.0, rawR2));
+    const rawRatio = Math.abs(uMean) > 1e-4 ? uMax / uMean : 0;
+    uRatioMaxMean = Math.max(-9.999, Math.min(9.999, rawRatio));
+  }
 
   let wallNodeCount = 0;
   for (let i = 0; i < walls.length; i++) {
@@ -593,8 +967,46 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     Math.abs(meanWideFlux) > 0.25 ? narrowFlux / meanWideFlux : 1.0;
   const throatFluxRatio = Math.max(-9.999, Math.min(9.999, rawThroatRatio));
 
+  // Métricas reales de rotor bipolar y canal externo
+  let uSupPeak = 0;
+  let uInfPeak = 0;
+  let uExternalChannel = 0;
+  let torqueMetric = 0;
+  const yCenter = (ny - 1) * 0.5;
+  for (let y = 1; y < ny - 1; y++) {
+    torqueMetric += (yCenter - y) * uProfile[y];
+  }
+
+  if (preset === 'rotor_clutch') {
+    let supSum = 0;
+    for (let y = 1; y <= 20; y++) supSum += uProfile[y];
+    uSupPeak = supSum / 20;
+    let infSum = 0;
+    for (let y = 23; y <= 42; y++) infSum += uProfile[y];
+    uInfPeak = infSum / 20;
+    let extSum = 0;
+    for (let y = 44; y < ny - 1; y++) extSum += uProfile[y];
+    uExternalChannel = extSum / Math.max(1, ny - 1 - 44);
+  } else {
+    const yHalf = Math.floor(ny / 2);
+    for (let y = 1; y < yHalf - 1; y++) {
+      if (uProfile[y] > uSupPeak) uSupPeak = uProfile[y];
+    }
+    for (let y = yHalf + 1; y < ny - 1; y++) {
+      if (uProfile[y] < uInfPeak) uInfPeak = uProfile[y];
+    }
+  }
+
+  let vGateLeft = 0;
+  let vGateRight = 0;
+  if (preset === 'rotor_free' || preset === 'rotor_clutch' || preset === 'telar_f5f7_f6') {
+    vGateLeft = avgSamples > 0 ? sim.vGateLeftAccum * invSamples : 0;
+    vGateRight = avgSamples > 0 ? sim.vGateRightAccum * invSamples : 0;
+  }
+
   return {
     stepCount: sim.stepCount,
+    avgSamples: sim.avgSamples,
     initialParticles: sim.initialParticles,
     currentParticles: sim.currentParticles,
     deltaParticles: sim.currentParticles - sim.initialParticles,
@@ -608,5 +1020,11 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     fluidNodeCount: walls.length - wallNodeCount,
     wallNodeCount,
     throatFluxRatio,
+    uSupPeak,
+    uInfPeak,
+    uExternalChannel,
+    torqueMetric,
+    vGateLeft,
+    vGateRight,
   };
 }
