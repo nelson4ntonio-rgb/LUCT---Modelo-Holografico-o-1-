@@ -25,6 +25,7 @@ import { EscarabajoConfigStudioView } from './components/EscarabajoConfigStudioV
 import { EscarabajoOperacionView } from './components/EscarabajoOperacionView';
 import { VoxelCubeAuditSection } from './components/VoxelCubeAuditSection';
 import { PrivateAuditCapacityChecklistView } from './components/PrivateAuditCapacityChecklistView';
+import { LaboratoriosHipotesisView } from './components/LaboratoriosHipotesisView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IngestPacket } from './kernel/luct_types';
 import { processKernelIngest } from './kernel/luct_engine';
@@ -53,7 +54,7 @@ const HAS_INTERNAL_MATH_FOLDER = Object.keys(internalMathModules).length > 0;
 
 export default function App() {
   const [isOwner] = useState<boolean>(() => isOwnerEnvironment());
-  const [activeTab, setActiveTab] = useState<NavTab>('escarabajo_operacion');
+  const [activeTab, setActiveTab] = useState<NavTab>('hipotesis_lab');
   const [editingActorId, setEditingActorId] = useState<string | null>(null);
   const [isMulticolorBg, setIsMulticolorBg] = useState<boolean>(true);
 
@@ -94,8 +95,8 @@ export default function App() {
         {/* Main Viewport Content */}
         <main
           className={
-            activeTab === 'escarabajo_operacion'
-              ? 'flex-1 max-w-[1680px] w-full mx-auto px-3 sm:px-5 py-3'
+            activeTab === 'escarabajo_operacion' || activeTab === 'hipotesis_lab'
+              ? 'flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4'
               : 'flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8'
           }
         >
@@ -174,6 +175,9 @@ export default function App() {
           <EscarabajoOperacionView
             onNavigateToConfig={() => setActiveTab('escarabajo_config')}
           />
+        )}
+        {activeTab === 'hipotesis_lab' && (
+          <LaboratoriosHipotesisView onNavigateTab={setActiveTab} />
         )}
 
         {/* CARPETA MATEMÁTICA PRIVADA (SOLO ACCESIBLE PARA EL PROPIETARIO) */}
@@ -282,6 +286,12 @@ export default function App() {
             className="hover:text-emerald-300 font-semibold text-emerald-400 transition-colors cursor-pointer"
           >
             8. ⚙️ Escarabajo · Configurar
+          </button>
+          <button
+            onClick={() => setActiveTab('hipotesis_lab')}
+            className="hover:text-[#F5DCB0] font-semibold text-[#DFAA5B] transition-colors cursor-pointer"
+          >
+            9. 🪐 Laboratorios de Hipótesis
           </button>
           <a
             href="https://www.paypal.com/donate/?business=nelson4ntonio%40gmail.com&currency_code=USD&item_name=Apoyo+Desarrollo+Motor+Determinista+O(1)+%26+Presets"

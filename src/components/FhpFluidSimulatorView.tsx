@@ -33,6 +33,7 @@ import {
 import { Positional108bLabSection } from './Positional108bLabSection';
 import {
   FhpCollisionMode,
+  FhpCollisionRegime,
   FhpObstaclePreset,
   FhpSimulationState,
   FhpPoiseuilleStats,
@@ -43,6 +44,7 @@ import {
   FHP_Z7_DIRECTORS,
   LUT_COLISION6,
   auditFhpCollisionLut,
+  auditAllFhpCollisionLuts,
   createFhpSimulation,
   stepFhpSimulation,
   paintFhpObstacleBrush,
@@ -59,8 +61,9 @@ type BrushTool = 'wall' | 'erase';
 export const FhpFluidSimulatorView: React.FC = () => {
   const [section, setSection] = useState<LabSection>('fluid');
 
-  // Parámetros de simulación FHP-I
+  // Parámetros de simulación FHP-I (Clásico 5/64 +60° por defecto)
   const [collisionMode, setCollisionMode] = useState<FhpCollisionMode>('deterministic');
+  const [collisionRegime, setCollisionRegime] = useState<FhpCollisionRegime>('classic');
   const [obstaclePreset, setObstaclePreset] = useState<FhpObstaclePreset>('poiseuille');
   const [clutchEngaged, setClutchEngaged] = useState<boolean>(true);
   const [density, setDensity] = useState<number>(FHP_DEFAULT_DENSITY);
@@ -87,6 +90,7 @@ export const FhpFluidSimulatorView: React.FC = () => {
       density: FHP_DEFAULT_DENSITY,
       forcingPermille: FHP_DEFAULT_FORCING_PERMILLE,
       mode: 'deterministic',
+      regime: 'classic',
       preset: 'poiseuille',
       clutchEngaged: true,
     })
@@ -102,7 +106,8 @@ export const FhpFluidSimulatorView: React.FC = () => {
 
   // Estado del panel Programadores (Núcleo Único C99 + Aduana 504 + LUT 6-bit)
   const [customSignalInput, setCustomSignalInput] = useState<string>('40');
-  const [lutAudit] = useState(() => auditFhpCollisionLut());
+  const [lutAudit] = useState(() => auditFhpCollisionLut('classic'));
+  const [allLutsAudit] = useState(() => auditAllFhpCollisionLuts());
   const [unifiedAudit] = useState(() => runTelarToroidal108bAudit());
 
   const renderLatticeCanvas = useCallback(() => {
@@ -232,10 +237,16 @@ export const FhpFluidSimulatorView: React.FC = () => {
     }
   }, [showVelocityVectors]);
 
-  // Sincronizar cambios de modo y forzado con el simulador activo
+  // Sincronizar cambios de modo, régimen y forzado con el simulador activo
   useEffect(() => {
     simRef.current.mode = collisionMode;
+    resetFhpAveragingWindow(simRef.current);
   }, [collisionMode]);
+
+  useEffect(() => {
+    simRef.current.regime = collisionRegime;
+    resetFhpAveragingWindow(simRef.current);
+  }, [collisionRegime]);
 
   useEffect(() => {
     simRef.current.forcingPermille = forcingPermille;
@@ -272,10 +283,16 @@ export const FhpFluidSimulatorView: React.FC = () => {
   }, [isRunning, stepsPerFrame, section, renderLatticeCanvas]);
 
   const handleResetSimulation = useCallback(
-    (nextPreset?: FhpObstaclePreset, nextDensity?: number, nextClutch?: boolean) => {
+    (
+      nextPreset?: FhpObstaclePreset,
+      nextDensity?: number,
+      nextClutch?: boolean,
+      nextRegime?: FhpCollisionRegime
+    ) => {
       const targetPreset = nextPreset ?? obstaclePreset;
       const targetDensity = nextDensity ?? density;
       const targetClutch = nextClutch ?? clutchEngaged;
+      const targetRegime = nextRegime ?? collisionRegime;
       transientStageRef.current = 0;
       simRef.current = createFhpSimulation({
         nx: FHP_DEFAULT_NX,
@@ -283,28 +300,41 @@ export const FhpFluidSimulatorView: React.FC = () => {
         density: targetDensity,
         forcingPermille,
         mode: collisionMode,
+        regime: targetRegime,
         preset: targetPreset,
         clutchEngaged: targetClutch,
       });
       renderLatticeCanvas();
       setStats(computeFhpPoiseuilleStats(simRef.current));
     },
-    [obstaclePreset, density, clutchEngaged, forcingPermille, collisionMode, renderLatticeCanvas]
+    [
+      obstaclePreset,
+      density,
+      clutchEngaged,
+      collisionRegime,
+      forcingPermille,
+      collisionMode,
+      renderLatticeCanvas,
+    ]
   );
 
   const handleApplyPreset = (preset: FhpObstaclePreset) => {
-    setObstaclePreset(preset);
-    transientStageRef.current = 0;
-    setFhpObstaclePreset(simRef.current, preset);
+    const res = setFhpObstaclePreset(simRef.current, preset);
+    if (res.applied) {
+      setObstaclePreset(preset);
+      transientStageRef.current = 0;
+    }
     renderLatticeCanvas();
     setStats(computeFhpPoiseuilleStats(simRef.current));
   };
 
   const handleToggleClutch = () => {
     const next = !clutchEngaged;
-    setClutchEngaged(next);
-    transientStageRef.current = 0;
-    setFhpClutchEngaged(simRef.current, next);
+    const res = setFhpClutchEngaged(simRef.current, next);
+    if (res.applied) {
+      setClutchEngaged(next);
+      transientStageRef.current = 0;
+    }
     renderLatticeCanvas();
     setStats(computeFhpPoiseuilleStats(simRef.current));
   };
@@ -546,8 +576,14 @@ export const FhpFluidSimulatorView: React.FC = () => {
                 )}
                 <span className="truncate whitespace-nowrap">
                   Δ = {stats.deltaParticles} ({t0Conserved ? '100% Conservación' : 'Desviación'})
+                  {collisionMode === 'deterministic' ? ` · rng=${stats.deterministicRngCalls}` : ''}
                 </span>
               </div>
+              {stats.lastMutation?.blockedByCapacity && (
+                <div className="mt-1 text-[11px] font-mono text-amber-300 truncate" title={stats.lastMutation.message}>
+                  Guarda: bloqueo seguro (&gt; 6×nodos)
+                </div>
+              )}
             </div>
 
             <div className="bg-[#0b0e17] border border-slate-800 rounded-xl p-3.5 min-w-0 overflow-hidden">
@@ -662,7 +698,45 @@ export const FhpFluidSimulatorView: React.FC = () => {
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-400 font-mono">
-                  LUT: 0x09 → 0x12 → 0x24 → 0x09 · 0x15 ↔ 0x2A
+                  {collisionMode === 'deterministic'
+                    ? 'Forzado modular determinista (0 rng)'
+                    : 'Forzado LCG estocástico (referencia viscosidad)'}
+                </p>
+              </div>
+
+              {/* Régimen de colisión 6-bit (Clásico por defecto vs Extendido comparativo) */}
+              <div className="pt-4 border-t border-slate-800 space-y-2">
+                <label className="block text-xs font-semibold text-slate-300">
+                  Régimen de Colisión 6-bit (64/64 exacto)
+                </label>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCollisionRegime('classic')}
+                    className={`w-full text-left px-3 py-2 rounded-lg border text-xs font-mono cursor-pointer transition-colors ${
+                      collisionRegime === 'classic'
+                        ? 'bg-cyan-500/15 border-cyan-400 text-cyan-200 font-bold'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    FHP-I Clásico (5/64 · +60° fijo) [Defecto]
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCollisionRegime('extended')}
+                    className={`w-full text-left px-3 py-2 rounded-lg border text-xs font-mono cursor-pointer transition-colors ${
+                      collisionRegime === 'extended'
+                        ? 'bg-emerald-500/15 border-emerald-400 text-emerald-200 font-bold'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    FHP Extendido (20/64 · ±60° paridad + esp.)
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  {collisionRegime === 'classic'
+                    ? 'LUT clásica: 0x09 → 0x12 → 0x24 · 0x15 ↔ 0x2A'
+                    : 'LUT extendida: +12 espectador +3 duales 4c · ±60° ((x+y+t)&1)'}
                 </p>
               </div>
 
@@ -1201,6 +1275,16 @@ export const FhpFluidSimulatorView: React.FC = () => {
                             </span>
                           </div>
                           <div className="flex justify-between">
+                            <span className="text-slate-400">RMSE rel / Asim. transv.:</span>
+                            <span className="text-slate-200">
+                              {stats.relativeRmsePct.toFixed(2)}% / {stats.transverseAsymmetryPct.toFixed(2)}%
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400">Viscosidad ν_eff:</span>
+                            <span className="text-amber-300">{stats.effectiveViscosityIndex.toFixed(4)}</span>
+                          </div>
+                          <div className="flex justify-between">
                             <span className="text-slate-400">Razón Flujo Garganta:</span>
                             <span className="text-emerald-300">{stats.throatFluxRatio.toFixed(3)}</span>
                           </div>
@@ -1389,13 +1473,14 @@ export const FhpFluidSimulatorView: React.FC = () => {
               </div>
               <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 text-[11px] font-mono text-slate-300 space-y-1">
                 <div>
-                  Binaria +60° (hex): 0x09 → 0x{LUT_COLISION6[0x09].toString(16).toUpperCase()} → 0x
+                  Clásica ({allLutsAudit.classicCw.activeCollisionStates}/64): 0x09 → 0x{LUT_COLISION6[0x09].toString(16).toUpperCase()} → 0x
                   {LUT_COLISION6[0x12].toString(16).toUpperCase()} → 0x
-                  {LUT_COLISION6[0x24].toString(16).toUpperCase()}
+                  {LUT_COLISION6[0x24].toString(16).toUpperCase()} · 0x15 ↔ 0x
+                  {LUT_COLISION6[0x15].toString(16).toUpperCase()}
                 </div>
-                <div>
-                  Triple 120° (hex): 0x15 → 0x{LUT_COLISION6[0x15].toString(16).toUpperCase()} · 0x2A → 0x
-                  {LUT_COLISION6[0x2a].toString(16).toUpperCase()}
+                <div className="text-emerald-300">
+                  Extendida ({allLutsAudit.extendedCw.activeCollisionStates}/64): +12 espectador +3 duales 4c · CW/CCW ={' '}
+                  {allLutsAudit.allPassed ? '64/64 OK' : 'ERROR'}
                 </div>
               </div>
             </div>

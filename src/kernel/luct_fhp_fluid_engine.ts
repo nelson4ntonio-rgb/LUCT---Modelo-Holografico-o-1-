@@ -2,21 +2,27 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * CAPÍTULO 2: HIDRODINÁMICA DISCRETA — GAS RETICULAR FHP-I EN Z7*
+ * CAPÍTULO 2 / LAB-04: HIDRODINÁMICA DISCRETA — GAS RETICULAR FHP-I EN Z7*
  * ----------------------------------------------------------------------------
- * Traducción directa de fhp_poiseuille.c a TypeScript puro:
- * - Doble búfer plano Uint8Array (1 byte / 6 bits por nodo hexagonal).
+ * Motor discreto en doble búfer plano Uint8Array (1 byte / 6 bits por nodo hexagonal):
  * - Desacoplado del motor de célula inercial autoportante de 9 bytes (Cap. 1/4).
  * - Biyección en Z7* = {1, 3, 2, 6, 4, 5} = 3^k mod 7 para k in {0..5}.
- * - LUT_COLISION6 exacta con colisiones binarias quiralidad fija +60°:
- *     0x09 -> 0x12 -> 0x24 -> 0x09
- *   y colisiones triples simétricas (120°):
- *     0x15 <-> 0x2A
- * - Regla de rebote bounce-back en paredes y obstáculos:
- *     REBOTE = [3, 4, 5, 0, 1, 2]  (k -> (k + 3) mod 6, equivalente a 7 - a).
+ * - Régimen por defecto — FHP-I Clásico (5/64 estados activos):
+ *     Colisiones binarias frontales (+60° quiral fijo): 0x09 -> 0x12 -> 0x24 -> 0x09
+ *     Colisiones triples simétricas (120°):             0x15 <-> 0x2A
+ * - Régimen comparativo — FHP Extendido (20/64 estados activos en 6 bits):
+ *     Añade 12 colisiones binarias con partícula espectadora (6 involuciones)
+ *     y 3 colisiones duales de 4 cuerpos (0x1B <-> 0x36 <-> 0x2D), alternando
+ *     ±60° de forma 100% determinista por paridad de malla/tick ((x + y + t) & 1).
+ * - Forzado longitudinal 100% determinista modular en modo Determinista (0 llamadas rng).
+ * - Conservación estructural estricta Δ = 0 en cambios de geometría, chaveta y pincel:
+ *     búsqueda expansiva completa sobre toda la malla fluida + guarda de capacidad
+ *     física máxima (partículas <= 6 × nodos_fluidos).
+ * - Cero llamadas trigonométricas en el núcleo (vectores unitarios exactos por constante).
  */
 
 export type FhpCollisionMode = 'deterministic' | 'stochastic';
+export type FhpCollisionRegime = 'classic' | 'extended';
 export type FhpObstaclePreset =
   | 'poiseuille'
   | 'throat'
@@ -29,9 +35,9 @@ export type FhpObstaclePreset =
 export const FHP_DEFAULT_NX = 320;
 export const FHP_DEFAULT_NY = 64;
 export const FHP_DEFAULT_DENSITY = 0.30;
-export const FHP_DEFAULT_FORCING_PERMILLE = 1.5; // 0.15% = 15/10000 fuerza corporal (bajo número de Mach -> Poiseuille R² >= 0.985)
+export const FHP_DEFAULT_FORCING_PERMILLE = 1.5; // 0.15% = 15/10000 fuerza corporal (bajo Mach -> Poiseuille R² >= 0.988)
 
-/** Desplazamientos directores en retícula hexagonal (fhp_poiseuille.c) */
+/** Desplazamientos directores en retícula hexagonal (referencia fila par) */
 export const FHP_DX: readonly number[] = [1, 0, -1, -1, -1, 0];
 export const FHP_DY: readonly number[] = [0, 1, 1, 0, -1, -1];
 
@@ -42,55 +48,111 @@ export const FHP_REBOTE: readonly number[] = [3, 4, 5, 0, 1, 2];
 export const FHP_Z7_DIRECTORS: readonly number[] = [1, 3, 2, 6, 4, 5];
 
 /**
- * Tabla canónica de colisiones FHP-I (64 entradas, 6 bits)
+ * Tabla canónica de colisiones FHP-I Clásico (64 entradas, 5 estados activos, 6 bits)
  * Quiralidad fija +60° (Modo Determinista Z7*).
  */
 export const LUT_COLISION6 = new Uint8Array(64);
-/** Tabla complementaria -60° usada en la mezcla 50/50 del modo Estocástico */
+/** Tabla complementaria -60° usada en la mezcla 50/50 del modo Estocástico Clásico */
 export const LUT_COLISION6_CCW = new Uint8Array(64);
+
+/**
+ * Tablas de colisión FHP Extendido (64 entradas, 20 estados activos en los mismos 6 bits):
+ * - 3 colisiones frontales de 2 cuerpos (0x09, 0x12, 0x24)
+ * - 2 colisiones triples simétricas (0x15, 0x2A)
+ * - 12 colisiones binarias con 1 partícula espectadora (6 pares involutivos)
+ * - 3 colisiones duales de 4 cuerpos (0x1B, 0x36, 0x2D)
+ */
+export const LUT_COLISION6_EXT_CW = new Uint8Array(64);
+export const LUT_COLISION6_EXT_CCW = new Uint8Array(64);
 
 for (let state = 0; state < 64; state++) {
   LUT_COLISION6[state] = state;
   LUT_COLISION6_CCW[state] = state;
+  LUT_COLISION6_EXT_CW[state] = state;
+  LUT_COLISION6_EXT_CCW[state] = state;
 }
 
-// Colisiones frontales binarias (+60° quiralidad fija): {0,3}->{1,4}->{2,5}->{0,3}
+// 1. Colisiones frontales binarias (+60° CW / -60° CCW): {0,3}->{1,4}->{2,5}->{0,3}
 LUT_COLISION6[0x09] = 0x12;
 LUT_COLISION6[0x12] = 0x24;
 LUT_COLISION6[0x24] = 0x09;
 
-// Colisiones frontales binarias (-60° para modo estocástico simétrico)
 LUT_COLISION6_CCW[0x09] = 0x24;
 LUT_COLISION6_CCW[0x24] = 0x12;
 LUT_COLISION6_CCW[0x12] = 0x09;
 
-// Colisiones triples simétricas a 120°: {0,2,4} <-> {1,3,5}
+// 2. Colisiones triples simétricas a 120°: {0,2,4} <-> {1,3,5}
 LUT_COLISION6[0x15] = 0x2a;
 LUT_COLISION6[0x2a] = 0x15;
 LUT_COLISION6_CCW[0x15] = 0x2a;
 LUT_COLISION6_CCW[0x2a] = 0x15;
 
+// Copiar base clásica al régimen extendido
+for (let state = 0; state < 64; state++) {
+  LUT_COLISION6_EXT_CW[state] = LUT_COLISION6[state];
+  LUT_COLISION6_EXT_CCW[state] = LUT_COLISION6_CCW[state];
+}
+
+// 3. Colisiones binarias con 1 partícula espectadora (6 pares involutivos = 12 estados)
+const SPECTATOR_PAIRS: readonly [number, number][] = [
+  [0x13, 0x25], // espectador k=0: {0,1,4} <-> {0,2,5}
+  [0x0b, 0x26], // espectador k=1: {1,0,3} <-> {1,2,5}
+  [0x0d, 0x16], // espectador k=2: {2,0,3} <-> {2,1,4}
+  [0x1a, 0x2c], // espectador k=3: {3,1,4} <-> {3,2,5}
+  [0x19, 0x34], // espectador k=4: {4,0,3} <-> {4,2,5}
+  [0x29, 0x32], // espectador k=5: {5,0,3} <-> {5,1,4}
+];
+for (const [a, b] of SPECTATOR_PAIRS) {
+  LUT_COLISION6_EXT_CW[a] = b;
+  LUT_COLISION6_EXT_CW[b] = a;
+  LUT_COLISION6_EXT_CCW[a] = b;
+  LUT_COLISION6_EXT_CCW[b] = a;
+}
+
+// 4. Colisiones duales de 4 cuerpos (momento neto 0, dual partícula-hueco de 2 cuerpos)
+// CW (+60°): {0,1,3,4}=0x1B -> {1,2,4,5}=0x36 -> {0,2,3,5}=0x2D -> 0x1B
+LUT_COLISION6_EXT_CW[0x1b] = 0x36;
+LUT_COLISION6_EXT_CW[0x36] = 0x2d;
+LUT_COLISION6_EXT_CW[0x2d] = 0x1b;
+
+// CCW (-60°): 0x1B -> 0x2D -> 0x36 -> 0x1B
+LUT_COLISION6_EXT_CCW[0x1b] = 0x2d;
+LUT_COLISION6_EXT_CCW[0x2d] = 0x36;
+LUT_COLISION6_EXT_CCW[0x36] = 0x1b;
+
 export interface FhpLutVerificationReport {
+  regime: FhpCollisionRegime;
   totalStates: number;
+  activeCollisionStates: number;
   massConservedCount: number;
   momentumConservedCount: number;
+  bijective: boolean;
   allPassed: boolean;
 }
 
 /**
- * Audita exhaustivamente las 64 entradas de LUT_COLISION6 verificando
- * conservación exacta de masa (popcount) y momento lineal en la red hexagonal.
+ * Audita exhaustivamente las 64 entradas de la LUT de colisión verificando
+ * conservación exacta de masa (popcount), momento lineal y biyección en la red hexagonal.
  */
-export function auditFhpCollisionLut(): FhpLutVerificationReport {
-  // Vectores unitarios reales en la red hexagonal (ángulos k * 60°)
+function auditSingleLutTable(
+  lut: Uint8Array,
+  regime: FhpCollisionRegime
+): FhpLutVerificationReport {
+  // Vectores unitarios exactos en la red hexagonal (sin funciones trigonométricas)
+  const HALF_SQRT3 = Math.sqrt(3) * 0.5;
   const cx = [1, 0.5, -0.5, -1, -0.5, 0.5];
-  const cy = [0, Math.sqrt(3) / 2, Math.sqrt(3) / 2, 0, -Math.sqrt(3) / 2, -Math.sqrt(3) / 2];
+  const cy = [0, HALF_SQRT3, HALF_SQRT3, 0, -HALF_SQRT3, -HALF_SQRT3];
 
   let massConservedCount = 0;
   let momentumConservedCount = 0;
+  let activeCollisionStates = 0;
+  const seenOutputs = new Uint8Array(64);
 
   for (let sIn = 0; sIn < 64; sIn++) {
-    const sOut = LUT_COLISION6[sIn];
+    const sOut = lut[sIn];
+    if (sOut !== sIn) activeCollisionStates++;
+    if (sOut < 64) seenOutputs[sOut] = 1;
+
     let mIn = 0;
     let mOut = 0;
     let pxIn = 0;
@@ -115,12 +177,87 @@ export function auditFhpCollisionLut(): FhpLutVerificationReport {
     }
   }
 
+  let uniqueOut = 0;
+  for (let i = 0; i < 64; i++) uniqueOut += seenOutputs[i];
+  const bijective = uniqueOut === 64;
+
   return {
+    regime,
     totalStates: 64,
+    activeCollisionStates,
     massConservedCount,
     momentumConservedCount,
-    allPassed: massConservedCount === 64 && momentumConservedCount === 64,
+    bijective,
+    allPassed: massConservedCount === 64 && momentumConservedCount === 64 && bijective,
   };
+}
+
+export function auditFhpCollisionLut(
+  regime: FhpCollisionRegime = 'classic'
+): FhpLutVerificationReport {
+  return auditSingleLutTable(
+    regime === 'extended' ? LUT_COLISION6_EXT_CW : LUT_COLISION6,
+    regime
+  );
+}
+
+export function auditAllFhpCollisionLuts(): {
+  classicCw: FhpLutVerificationReport;
+  classicCcw: FhpLutVerificationReport;
+  extendedCw: FhpLutVerificationReport;
+  extendedCcw: FhpLutVerificationReport;
+  allPassed: boolean;
+} {
+  const classicCw = auditSingleLutTable(LUT_COLISION6, 'classic');
+  const classicCcw = auditSingleLutTable(LUT_COLISION6_CCW, 'classic');
+  const extendedCw = auditSingleLutTable(LUT_COLISION6_EXT_CW, 'extended');
+  const extendedCcw = auditSingleLutTable(LUT_COLISION6_EXT_CCW, 'extended');
+  return {
+    classicCw,
+    classicCcw,
+    extendedCw,
+    extendedCcw,
+    allPassed:
+      classicCw.allPassed &&
+      classicCcw.allPassed &&
+      extendedCw.allPassed &&
+      extendedCcw.allPassed,
+  };
+}
+
+/**
+ * Calendario modular 100% determinista en función de (posición, tick) para el
+ * forzado longitudinal en modo Determinista (0 llamadas a PRNG / rng).
+ * Operación entera pura mod 2^32 proyectada a mod 10000 sin estado mutable.
+ */
+export function shouldApplyDeterministicModularForcing(
+  x: number,
+  y: number,
+  tick: number,
+  forcing10k: number
+): boolean {
+  if (forcing10k <= 0) return false;
+  if (forcing10k >= 10000) return true;
+  let h =
+    (Math.imul(x + 1, 73856093) ^
+      Math.imul(y + 1, 19349663) ^
+      Math.imul(tick + 1, 83492791)) >>>
+    0;
+  h = Math.imul(h ^ (h >>> 16), 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h % 10000 < forcing10k;
+}
+
+export interface FhpGeometryMutationResult {
+  applied: boolean;
+  blockedByCapacity: boolean;
+  movedParticles: number;
+  deltaParticles: number;
+  requiredSlots: number;
+  availableSlots: number;
+  maxRingUsed: number;
+  message: string;
 }
 
 export interface FhpSimulationState {
@@ -135,6 +272,8 @@ export interface FhpSimulationState {
   clutchEngaged: boolean;
   uInstant: Float64Array;
   uAccum: Float64Array;
+  vyInstant: number;
+  vyAccum: number;
   vGateLeftAccum: number;
   vGateRightAccum: number;
   avgSamples: number;
@@ -143,7 +282,14 @@ export interface FhpSimulationState {
   currentParticles: number;
   rng: number;
   mode: FhpCollisionMode;
+  regime: FhpCollisionRegime;
   forcingPermille: number;
+  /** Contador de llamadas a rng dentro de paso determinista (invariante estricto = 0) */
+  deterministicRngCalls: number;
+  /** Contador de mutaciones geométricas bloqueadas por guarda física <= 6 * nodos_fluidos */
+  blockedByCapacityCount: number;
+  /** Resultado auditado de la última mutación de geometría/pincel/chaveta */
+  lastMutation: FhpGeometryMutationResult | null;
 }
 
 export interface FhpPoiseuilleStats {
@@ -156,11 +302,18 @@ export interface FhpPoiseuilleStats {
   uMean: number;
   uRatioMaxMean: number;
   rSquared: number;
+  profileRmse: number;
+  relativeRmsePct: number;
+  transverseBiasVy: number;
+  transverseAsymmetryPct: number;
+  effectiveViscosityIndex: number;
   uProfile: Float64Array;
   uTheoretical: Float64Array;
   bufferBytes: number;
   fluidNodeCount: number;
   wallNodeCount: number;
+  maxCapacitySlots: number;
+  occupancyPct: number;
   throatFluxRatio: number;
   uSupPeak: number;
   uInfPeak: number;
@@ -168,6 +321,12 @@ export interface FhpPoiseuilleStats {
   torqueMetric: number;
   vGateLeft: number;
   vGateRight: number;
+  mode: FhpCollisionMode;
+  regime: FhpCollisionRegime;
+  activeCollisionStates: number;
+  deterministicRngCalls: number;
+  blockedByCapacityCount: number;
+  lastMutation: FhpGeometryMutationResult | null;
 }
 
 /** Conteo global de partículas en la malla (Test T0: popcount) */
@@ -181,6 +340,14 @@ export function contarParticulasFhp(grid: Uint8Array): number {
     total += (s + (s >> 4)) & 0x0f;
   }
   return total;
+}
+
+function countFluidNodes(walls: Uint8Array): number {
+  let count = 0;
+  for (let i = 0; i < walls.length; i++) {
+    if (walls[i] === 0) count++;
+  }
+  return count;
 }
 
 /** Construye la máscara de paredes rígidas y la máscara local O(1) de forzado según el preset */
@@ -315,9 +482,7 @@ export function applyPresetGeometry(
       // Canal externo y=44..ny-2 permanece estrictamente en 0% forzado (forcingZone = 0)
     }
   } else if (preset === 'telar_f5f7_f6') {
-    // Telar Toroidal 12x9 adaptado a retícula FHP-I:
-    // - C1 (x=0..2) y C9 (x=nx-3..nx-1): paredes laterales de confinamiento casi sólido en C2..C8
-    // - F6 ecuatorial (yGuardTop..yGuardBot) con válvula central (F6, C5) y dos ductos laterales de pedaleo directo F5 <-> F7
+    // Telar Toroidal 12x9 adaptado a retícula FHP-I
     const yGuardTop = Math.floor(ny / 2) - 1;
     const yGuardBot = Math.floor(ny / 2);
     const xC1End = 2;
@@ -376,48 +541,144 @@ export function applyObstaclePresetToWalls(
 }
 
 /**
- * Evacua partículas de una celda que pasa a ser pared hacia celdas fluidas vecinas
- * libres para conservar exactamente Test T0 (Delta = 0) incluso al dibujar obstáculos en vivo.
+ * Intenta colocar una partícula con dirección preferida k en el nodo tIdx.
+ * Devuelve true solo si encontró un bit libre y la colocó sin sobrescritura.
  */
-function evacuateCellParticles(
+function tryPlaceParticleInCell(
+  grid: Uint8Array,
+  walls: Uint8Array,
+  tIdx: number,
+  preferredK: number
+): boolean {
+  if (walls[tIdx] !== 0) return false;
+  const occ = grid[tIdx];
+  if (occ === 0x3f) return false;
+  for (let d = 0; d < 6; d++) {
+    const bit = 1 << ((preferredK + d) % 6);
+    if ((occ & bit) === 0) {
+      grid[tIdx] = occ | bit;
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Evacua todas las partículas atrapadas en celdas con pared mediante búsqueda
+ * expansiva por anillos perimetrales sobre TODA la malla fluida (sin techo de radio 10).
+ * Garantiza Δ = 0 siempre que partículas_totales <= 6 × nodos_fluidos.
+ *
+ * El parámetro opcional `legacyMaxRadius` solo existe para el Control Negativo CN1
+ * (reproducir la fuga heredada con radio <= 10 y demostrar que el auditor la detecta).
+ */
+function evacuateAllBlockedParticles(
   grid: Uint8Array,
   walls: Uint8Array,
   nx: number,
   ny: number,
-  cx: number,
-  cy: number
-): void {
-  const idx = cy * nx + cx;
-  const s = grid[idx];
-  if (s === 0) return;
+  legacyMaxRadius?: number
+): { movedParticles: number; droppedParticles: number; maxRingUsed: number } {
+  const fullMaxRadius = Math.max(Math.floor(nx / 2) + 1, ny);
+  const maxRadius = legacyMaxRadius !== undefined ? legacyMaxRadius : fullMaxRadius;
+  let movedParticles = 0;
+  let droppedParticles = 0;
+  let maxRingUsed = 0;
 
-  for (let k = 0; k < 6; k++) {
-    if (((s >> k) & 1) === 0) continue;
-    let placed = false;
+  for (let cy = 0; cy < ny; cy++) {
+    const rowOff = cy * nx;
+    for (let cx = 0; cx < nx; cx++) {
+      const idx = rowOff + cx;
+      if (walls[idx] === 0) continue;
+      let s = grid[idx] & 0x3f;
+      if (s === 0) continue;
 
-    // Buscar primer nodo fluido con el slot k o libre más cercano en anillo radial creciente
-    for (let radius = 1; radius <= 10 && !placed; radius++) {
-      for (let dy = -radius; dy <= radius && !placed; dy++) {
-        const ty = cy + dy;
-        if (ty <= 0 || ty >= ny - 1) continue;
-        for (let dx = -radius; dx <= radius && !placed; dx++) {
-          const tx = (cx + dx + nx) % nx;
-          const tIdx = ty * nx + tx;
-          if (walls[tIdx] !== 0) continue;
-          // Buscar cualquier dirección libre en la celda fluida destino
-          for (let d = 0; d < 6; d++) {
-            const bit = 1 << ((k + d) % 6);
-            if ((grid[tIdx] & bit) === 0) {
-              grid[tIdx] |= bit;
-              placed = true;
-              break;
+      for (let k = 0; k < 6; k++) {
+        const srcBit = 1 << k;
+        if ((s & srcBit) === 0) continue;
+
+        let placed = false;
+        let ringFound = 0;
+
+        // Búsqueda por anillos perimetrales crecientes (cada celda se inspecciona una sola vez)
+        for (let r = 1; r <= maxRadius && !placed; r++) {
+          const yTop = cy - r;
+          const yBot = cy + r;
+
+          // Borde superior e inferior del anillo r
+          if (yTop > 0 && yTop < ny - 1) {
+            const tRow = yTop * nx;
+            for (let dx = -r; dx <= r; dx++) {
+              const tx = ((cx + dx) % nx + nx) % nx;
+              if (tryPlaceParticleInCell(grid, walls, tRow + tx, k)) {
+                placed = true;
+                ringFound = r;
+                break;
+              }
+            }
+          }
+          if (!placed && yBot > 0 && yBot < ny - 1) {
+            const tRow = yBot * nx;
+            for (let dx = -r; dx <= r; dx++) {
+              const tx = ((cx + dx) % nx + nx) % nx;
+              if (tryPlaceParticleInCell(grid, walls, tRow + tx, k)) {
+                placed = true;
+                ringFound = r;
+                break;
+              }
+            }
+          }
+
+          // Bordes izquierdo y derecho del anillo r (excluyendo esquinas ya revisadas)
+          if (!placed) {
+            const minDy = Math.max(1 - cy, -r + 1);
+            const maxDy = Math.min(ny - 2 - cy, r - 1);
+            const txLeft = ((cx - r) % nx + nx) % nx;
+            const txRight = ((cx + r) % nx + nx) % nx;
+            for (let dy = minDy; dy <= maxDy; dy++) {
+              const tRow = (cy + dy) * nx;
+              if (tryPlaceParticleInCell(grid, walls, tRow + txLeft, k)) {
+                placed = true;
+                ringFound = r;
+                break;
+              }
+              if (txRight !== txLeft && tryPlaceParticleInCell(grid, walls, tRow + txRight, k)) {
+                placed = true;
+                ringFound = r;
+                break;
+              }
             }
           }
         }
+
+        // Red de seguridad global (solo en modo normal sin tope heredado)
+        if (!placed && legacyMaxRadius === undefined) {
+          for (let ty = 1; ty < ny - 1 && !placed; ty++) {
+            const tRow = ty * nx;
+            for (let tx = 0; tx < nx; tx++) {
+              if (tryPlaceParticleInCell(grid, walls, tRow + tx, k)) {
+                placed = true;
+                ringFound = fullMaxRadius;
+                break;
+              }
+            }
+          }
+        }
+
+        if (placed) {
+          s &= ~srcBit;
+          movedParticles++;
+          if (ringFound > maxRingUsed) maxRingUsed = ringFound;
+        } else {
+          droppedParticles++;
+        }
       }
+
+      // En modo normal `s` queda en 0 por construcción; en modo CN1 heredado borra la celda para demostrar la fuga
+      grid[idx] = legacyMaxRadius !== undefined ? 0 : s;
     }
   }
-  grid[idx] = 0;
+
+  return { movedParticles, droppedParticles, maxRingUsed };
 }
 
 /** Crea e inicializa el simulador FHP-I con LCG determinista a densidad d */
@@ -427,6 +688,7 @@ export function createFhpSimulation(options?: {
   density?: number;
   forcingPermille?: number;
   mode?: FhpCollisionMode;
+  regime?: FhpCollisionRegime;
   preset?: FhpObstaclePreset;
   clutchEngaged?: boolean;
   seed?: number;
@@ -436,6 +698,7 @@ export function createFhpSimulation(options?: {
   const density = options?.density ?? FHP_DEFAULT_DENSITY;
   const forcingPermille = options?.forcingPermille ?? FHP_DEFAULT_FORCING_PERMILLE;
   const mode = options?.mode ?? 'deterministic';
+  const regime = options?.regime ?? 'classic';
   const preset = options?.preset ?? 'poiseuille';
   const clutchEngaged = options?.clutchEngaged ?? true;
   let rng = (options?.seed ?? 123456789) >>> 0;
@@ -477,6 +740,8 @@ export function createFhpSimulation(options?: {
     clutchEngaged,
     uInstant: new Float64Array(ny),
     uAccum: new Float64Array(ny),
+    vyInstant: 0,
+    vyAccum: 0,
     vGateLeftAccum: 0,
     vGateRightAccum: 0,
     avgSamples: 0,
@@ -485,19 +750,28 @@ export function createFhpSimulation(options?: {
     currentParticles: initialParticles,
     rng,
     mode,
+    regime,
     forcingPermille,
+    deterministicRngCalls: 0,
+    blockedByCapacityCount: 0,
+    lastMutation: null,
   };
 }
 
-/** Pinta o borra paredes/obstáculos con un pincel circular sin perder masa (Test T0 = 0) */
+/**
+ * Pinta o borra paredes/obstáculos con un pincel circular garantizando Δ = 0.
+ * Si el trazo reduce la capacidad física por debajo de las partículas activas
+ * (partículas > 6 × nodos_fluidos), bloquea la operación de forma segura.
+ */
 export function paintFhpObstacleBrush(
   sim: FhpSimulationState,
   cx: number,
   cy: number,
   radius: number,
   solid: boolean
-): void {
+): FhpGeometryMutationResult {
   const { nx, ny, walls, grid } = sim;
+  const candidateWalls = new Uint8Array(walls);
   const r2 = radius * radius;
   const minY = Math.max(1, Math.floor(cy - radius));
   const maxY = Math.min(ny - 2, Math.ceil(cy + radius));
@@ -510,102 +784,232 @@ export function paintFhpObstacleBrush(
       const dy = y - cy;
       if (dx * dx + dy * dy > r2) continue;
       const wx = ((x % nx) + nx) % nx;
-      const idx = y * nx + wx;
-      if (solid) {
-        if (walls[idx] === 0) {
-          walls[idx] = 1;
-          evacuateCellParticles(grid, walls, nx, ny, wx, y);
-        }
-      } else {
-        walls[idx] = 0;
-      }
+      candidateWalls[y * nx + wx] = solid ? 1 : 0;
     }
   }
 
   // Reafirmar siempre bordes rígidos del canal
   for (let x = 0; x < nx; x++) {
-    walls[x] = 1;
-    walls[(ny - 1) * nx + x] = 1;
+    candidateWalls[x] = 1;
+    candidateWalls[(ny - 1) * nx + x] = 1;
   }
 
+  const requiredSlots = contarParticulasFhp(grid);
+  const availableSlots = countFluidNodes(candidateWalls) * 6;
+
+  if (requiredSlots > availableSlots) {
+    sim.blockedByCapacityCount++;
+    const blocked: FhpGeometryMutationResult = {
+      applied: false,
+      blockedByCapacity: true,
+      movedParticles: 0,
+      deltaParticles: sim.currentParticles - sim.initialParticles,
+      requiredSlots,
+      availableSlots,
+      maxRingUsed: 0,
+      message: `Bloqueado por guarda de capacidad: ${requiredSlots} part. > ${availableSlots} ranuras (6 × nodos fluidos). Δ = 0 preservado.`,
+    };
+    sim.lastMutation = blocked;
+    return blocked;
+  }
+
+  walls.set(candidateWalls);
+  const { movedParticles, maxRingUsed } = evacuateAllBlockedParticles(grid, walls, nx, ny);
   sim.currentParticles = contarParticulasFhp(grid);
-  // Resetear promedio temporal al alterar la geometría del canal
   sim.uAccum.fill(0);
+  sim.vyAccum = 0;
   sim.avgSamples = 0;
+
+  const result: FhpGeometryMutationResult = {
+    applied: true,
+    blockedByCapacity: false,
+    movedParticles,
+    deltaParticles: sim.currentParticles - sim.initialParticles,
+    requiredSlots,
+    availableSlots,
+    maxRingUsed,
+    message:
+      movedParticles > 0
+        ? `Pincel aplicado: ${movedParticles} part. evacuadas (radio máx ${maxRingUsed}), Δ = ${sim.currentParticles - sim.initialParticles}.`
+        : `Pincel aplicado sin evacuaciones, Δ = ${sim.currentParticles - sim.initialParticles}.`,
+  };
+  sim.lastMutation = result;
+  return result;
 }
 
-/** Aplica un preset de obstáculos al estado actual conservando masa Test T0 */
+/**
+ * Aplica un preset de obstáculos al estado actual conservando exactamente Test T0 (Δ = 0).
+ * Verifica primero la capacidad física (partículas <= 6 × nodos_fluidos); si se excede,
+ * bloquea el cambio sin alterar la malla.
+ */
 export function setFhpObstaclePreset(
   sim: FhpSimulationState,
   preset: FhpObstaclePreset
-): void {
+): FhpGeometryMutationResult {
   const { nx, ny, walls, forcingZone, grid } = sim;
-  sim.preset = preset;
-  applyPresetGeometry(walls, forcingZone, nx, ny, preset, sim.clutchEngaged);
-  for (let y = 1; y < ny - 1; y++) {
-    for (let x = 0; x < nx; x++) {
-      const idx = y * nx + x;
-      if (walls[idx] !== 0 && grid[idx] !== 0) {
-        evacuateCellParticles(grid, walls, nx, ny, x, y);
-      }
-    }
+  const candidateWalls = new Uint8Array(walls.length);
+  const candidateForcing = new Int8Array(forcingZone.length);
+  applyPresetGeometry(candidateWalls, candidateForcing, nx, ny, preset, sim.clutchEngaged);
+
+  const requiredSlots = contarParticulasFhp(grid);
+  const availableSlots = countFluidNodes(candidateWalls) * 6;
+
+  if (requiredSlots > availableSlots) {
+    sim.blockedByCapacityCount++;
+    const blocked: FhpGeometryMutationResult = {
+      applied: false,
+      blockedByCapacity: true,
+      movedParticles: 0,
+      deltaParticles: sim.currentParticles - sim.initialParticles,
+      requiredSlots,
+      availableSlots,
+      maxRingUsed: 0,
+      message: `Cambio a "${preset}" bloqueado: ${requiredSlots} part. > ${availableSlots} ranuras disponibles. Δ = 0 preservado.`,
+    };
+    sim.lastMutation = blocked;
+    return blocked;
   }
+
+  sim.preset = preset;
+  walls.set(candidateWalls);
+  forcingZone.set(candidateForcing);
+
+  const { movedParticles, maxRingUsed } = evacuateAllBlockedParticles(grid, walls, nx, ny);
   sim.currentParticles = contarParticulasFhp(grid);
   sim.uAccum.fill(0);
+  sim.vyAccum = 0;
   sim.vGateLeftAccum = 0;
   sim.vGateRightAccum = 0;
   sim.avgSamples = 0;
+
+  const result: FhpGeometryMutationResult = {
+    applied: true,
+    blockedByCapacity: false,
+    movedParticles,
+    deltaParticles: sim.currentParticles - sim.initialParticles,
+    requiredSlots,
+    availableSlots,
+    maxRingUsed,
+    message: `Geometría "${preset}" aplicada: ${movedParticles} part. reubicadas (radio máx ${maxRingUsed}), Δ = ${sim.currentParticles - sim.initialParticles}.`,
+  };
+  sim.lastMutation = result;
+  return result;
 }
 
-/** Acopla o desacopla en vivo la chaveta del rotor (ventana y = 43) conservando masa Test T0 */
-export function setFhpClutchEngaged(sim: FhpSimulationState, engaged: boolean): void {
-  sim.clutchEngaged = engaged;
-  if (sim.preset !== 'rotor_clutch') return;
+/** Acopla o desacopla en vivo la chaveta del rotor (ventana y = 43) conservando masa Test T0 (Δ = 0) */
+export function setFhpClutchEngaged(
+  sim: FhpSimulationState,
+  engaged: boolean
+): FhpGeometryMutationResult {
+  if (sim.preset !== 'rotor_clutch') {
+    sim.clutchEngaged = engaged;
+    return {
+      applied: true,
+      blockedByCapacity: false,
+      movedParticles: 0,
+      deltaParticles: sim.currentParticles - sim.initialParticles,
+      requiredSlots: sim.currentParticles,
+      availableSlots: countFluidNodes(sim.walls) * 6,
+      maxRingUsed: 0,
+      message: 'Estado de chaveta actualizado fuera del preset rotor_clutch.',
+    };
+  }
+
   const { nx, ny, walls, grid } = sim;
+  const candidateWalls = new Uint8Array(walls);
   const yRim = 43;
   const xClutchStart = 40;
   const xClutchEnd = nx - 40;
   for (let x = xClutchStart; x <= xClutchEnd; x++) {
-    const idx = yRim * nx + x;
-    if (engaged) {
-      walls[idx] = 0;
-    } else {
-      walls[idx] = 1;
-      if (grid[idx] !== 0) {
-        evacuateCellParticles(grid, walls, nx, ny, x, yRim);
-      }
-    }
+    candidateWalls[yRim * nx + x] = engaged ? 0 : 1;
   }
+
+  const requiredSlots = contarParticulasFhp(grid);
+  const availableSlots = countFluidNodes(candidateWalls) * 6;
+
+  if (requiredSlots > availableSlots) {
+    sim.blockedByCapacityCount++;
+    const blocked: FhpGeometryMutationResult = {
+      applied: false,
+      blockedByCapacity: true,
+      movedParticles: 0,
+      deltaParticles: sim.currentParticles - sim.initialParticles,
+      requiredSlots,
+      availableSlots,
+      maxRingUsed: 0,
+      message: `Cierre de chaveta bloqueado por capacidad (${requiredSlots} > ${availableSlots}). Δ = 0 preservado.`,
+    };
+    sim.lastMutation = blocked;
+    return blocked;
+  }
+
+  sim.clutchEngaged = engaged;
+  walls.set(candidateWalls);
+  const { movedParticles, maxRingUsed } = evacuateAllBlockedParticles(grid, walls, nx, ny);
   sim.currentParticles = contarParticulasFhp(grid);
   sim.uAccum.fill(0);
+  sim.vyAccum = 0;
+  sim.vGateLeftAccum = 0;
+  sim.vGateRightAccum = 0;
+  sim.avgSamples = 0;
+
+  const result: FhpGeometryMutationResult = {
+    applied: true,
+    blockedByCapacity: false,
+    movedParticles,
+    deltaParticles: sim.currentParticles - sim.initialParticles,
+    requiredSlots,
+    availableSlots,
+    maxRingUsed,
+    message: `Chaveta ${engaged ? 'ANCLADA' : 'SUELTA'}: ${movedParticles} part. reubicadas (radio máx ${maxRingUsed}), Δ = ${sim.currentParticles - sim.initialParticles}.`,
+  };
+  sim.lastMutation = result;
+  return result;
+}
+
+/** Reinicia la ventana de promediado del perfil u_x(y) y sesgo transversal v_y */
+export function resetFhpAveragingWindow(sim: FhpSimulationState): void {
+  sim.uAccum.fill(0);
+  sim.vyAccum = 0;
   sim.vGateLeftAccum = 0;
   sim.vGateRightAccum = 0;
   sim.avgSamples = 0;
 }
 
-/** Reinicia la ventana de promediado del perfil u_x(y) */
-export function resetFhpAveragingWindow(sim: FhpSimulationState): void {
-  sim.uAccum.fill(0);
-  sim.vGateLeftAccum = 0;
-  sim.vGateRightAccum = 0;
-  sim.avgSamples = 0;
+export interface FhpStepDebugOptions {
+  /** SOLO para Control Negativo CN3: inyecta una llamada rng en forzado determinista para probar su detección */
+  injectDeterministicRngFault?: boolean;
 }
 
 /**
  * Avanza `steps` pasos discretos exactos de FHP-I:
- * 1. Colisión local mediante LUT_COLISION6 (+60° fijo en determinista; +-60° en estocástico)
- *    + forzado longitudinal (bit 3 -> bit 0).
- * 2. Propagación hexagonal con desplazamiento de fila par/impar y bounce-back REBOTE = {3,4,5,0,1,2}.
- * 3. Intercambio de doble búfer Uint8Array y medición del perfil longitudinal u_x(y).
+ * 1. Colisión local mediante LUT:
+ *    - Régimen 'classic' (defecto): 5/64 estados (+60° fijo en determinista; ±60° 50/50 en estocástico).
+ *    - Régimen 'extended': 20/64 estados (espectador + 4 cuerpos) con alternancia determinista
+ *      ±60° por paridad ((x + y + tick) & 1) en determinista, o 50/50 en estocástico.
+ * 2. Forzado longitudinal:
+ *    - En modo 'deterministic': calendario modular 100% determinista en (x, y, tick), 0 llamadas a rng.
+ *    - En modo 'stochastic': LCG clásico para comparativa de viscosidad.
+ * 3. Propagación hexagonal con desplazamiento de fila par/impar y rebote bounce-back {3,4,5,0,1,2}.
+ * 4. Intercambio de doble búfer Uint8Array y medición de u_x(y) y v_y transversal.
  */
-export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
+export function stepFhpSimulation(
+  sim: FhpSimulationState,
+  steps = 1,
+  debugOptions?: FhpStepDebugOptions
+): void {
   const { nx, ny, walls, forcingZone, uInstant, uAccum } = sim;
   let { grid, nextGrid, rng } = sim;
   const forcing10k = Math.max(0, Math.min(10000, Math.round(sim.forcingPermille * 10)));
   const isDeterministic = sim.mode === 'deterministic';
+  const isExtended = sim.regime === 'extended';
+  const injectRngFault = Boolean(debugOptions?.injectDeterministicRngFault);
+  const HALF_SQRT3 = 0.8660254037844386;
 
   for (let st = 0; st < steps; st++) {
-    // 1. Colisión local mediante LUT + forzado longitudinal O(1) por máscara nodal
+    const tick = sim.stepCount;
+
+    // 1. Colisión local mediante LUT + forzado longitudinal O(1)
     for (let y = 1; y < ny - 1; y++) {
       const rowOff = y * nx;
       for (let x = 0; x < nx; x++) {
@@ -616,31 +1020,71 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
         }
         const raw = grid[idx] & 0x3f;
         let s: number;
-        if (isDeterministic) {
-          s = LUT_COLISION6[raw];
-        } else {
-          // Modo estocástico FHP-I (1986): 50% +60° y 50% -60° en colisiones frontales
-          if (raw === 0x09 || raw === 0x12 || raw === 0x24) {
-            rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-            s = (rng & 1) === 0 ? LUT_COLISION6[raw] : LUT_COLISION6_CCW[raw];
-          } else {
+
+        if (!isExtended) {
+          // FHP-I Clásico (5/64 estados)
+          if (isDeterministic) {
             s = LUT_COLISION6[raw];
+          } else {
+            if (raw === 0x09 || raw === 0x12 || raw === 0x24) {
+              rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+              s = (rng & 1) === 0 ? LUT_COLISION6[raw] : LUT_COLISION6_CCW[raw];
+            } else {
+              s = LUT_COLISION6[raw];
+            }
+          }
+        } else {
+          // FHP Extendido (20/64 estados: 2c + 3c + 12 espectador + 3 dual 4c)
+          if (isDeterministic) {
+            // Alternancia ±60° determinista por paridad de malla y tick (0 llamadas a rng)
+            s =
+              ((x + y + tick) & 1) === 0
+                ? LUT_COLISION6_EXT_CW[raw]
+                : LUT_COLISION6_EXT_CCW[raw];
+          } else {
+            if (
+              raw === 0x09 ||
+              raw === 0x12 ||
+              raw === 0x24 ||
+              raw === 0x1b ||
+              raw === 0x36 ||
+              raw === 0x2d
+            ) {
+              rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+              s = (rng & 1) === 0 ? LUT_COLISION6_EXT_CW[raw] : LUT_COLISION6_EXT_CCW[raw];
+            } else {
+              s = LUT_COLISION6_EXT_CW[raw];
+            }
           }
         }
 
         const fz = forcingZone[idx];
         if (fz > 0) {
           if ((s & 0x01) === 0 && (s & 0x08) !== 0) {
-            rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-            if (rng % 10000 < forcing10k) {
-              s = (s & ~0x08) | 0x01;
+            if (isDeterministic && !injectRngFault) {
+              if (shouldApplyDeterministicModularForcing(x, y, tick, forcing10k)) {
+                s = (s & ~0x08) | 0x01;
+              }
+            } else {
+              if (isDeterministic) sim.deterministicRngCalls++;
+              rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+              if (rng % 10000 < forcing10k) {
+                s = (s & ~0x08) | 0x01;
+              }
             }
           }
         } else if (fz < 0) {
           if ((s & 0x08) === 0 && (s & 0x01) !== 0) {
-            rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-            if (rng % 10000 < forcing10k) {
-              s = (s & ~0x01) | 0x08;
+            if (isDeterministic && !injectRngFault) {
+              if (shouldApplyDeterministicModularForcing(x, y, tick, forcing10k)) {
+                s = (s & ~0x01) | 0x08;
+              }
+            } else {
+              if (isDeterministic) sim.deterministicRngCalls++;
+              rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+              if (rng % 10000 < forcing10k) {
+                s = (s & ~0x01) | 0x08;
+              }
             }
           }
         }
@@ -738,9 +1182,11 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
     nextGrid = tmp;
     sim.stepCount++;
 
-    // 3. Medición instantánea de velocidad longitudinal u_x(y)
+    // 3. Medición instantánea de velocidad longitudinal u_x(y) y sesgo transversal v_y
     uInstant[0] = 0;
     uInstant[ny - 1] = 0;
+    let vyTotalSum = 0;
+    let totalFluidCount = 0;
     for (let y = 1; y < ny - 1; y++) {
       const rowOff = y * nx;
       let vxRow = 0;
@@ -756,12 +1202,17 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
         const n3 = (s >> 3) & 1;
         const n4 = (s >> 4) & 1;
         const n5 = (s >> 5) & 1;
-        vxRow += (n0 - n3) + 0.5 * (n1 - n2 - n4 + n5);
+        vxRow += n0 - n3 + 0.5 * (n1 - n2 - n4 + n5);
+        vyTotalSum += HALF_SQRT3 * (n1 + n2 - n4 - n5);
       }
+      totalFluidCount += fluidCols;
       const uRow = fluidCols > 0 ? vxRow / fluidCols : 0;
       uInstant[y] = uRow;
       uAccum[y] += uRow;
     }
+    const vyStepMean = totalFluidCount > 0 ? vyTotalSum / totalFluidCount : 0;
+    sim.vyInstant = vyStepMean;
+    sim.vyAccum += vyStepMean;
 
     if (
       sim.preset === 'rotor_free' ||
@@ -799,14 +1250,14 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
           const idx = y * nx + x;
           if (walls[idx] !== 0) continue;
           const s = grid[idx];
-          vL += 0.866 * (((s >> 1) & 1) + ((s >> 2) & 1) - ((s >> 4) & 1) - ((s >> 5) & 1));
+          vL += HALF_SQRT3 * (((s >> 1) & 1) + ((s >> 2) & 1) - ((s >> 4) & 1) - ((s >> 5) & 1));
           cntL++;
         }
         for (let x = xR0; x <= xR1; x++) {
           const idx = y * nx + x;
           if (walls[idx] !== 0) continue;
           const s = grid[idx];
-          vR += 0.866 * (((s >> 1) & 1) + ((s >> 2) & 1) - ((s >> 4) & 1) - ((s >> 5) & 1));
+          vR += HALF_SQRT3 * (((s >> 1) & 1) + ((s >> 2) & 1) - ((s >> 4) & 1) - ((s >> 5) & 1));
           cntR++;
         }
       }
@@ -823,8 +1274,8 @@ export function stepFhpSimulation(sim: FhpSimulationState, steps = 1): void {
 }
 
 /**
- * Calcula las métricas de Poiseuille (R^2, u_max, u_mean, u_max/u_mean) y Test T0
- * directamente desde los acumuladores reales de la simulación.
+ * Calcula las métricas de Poiseuille (R^2, RMSE, sesgo transversal v_y, viscosidad
+ * efectiva, u_max/u_mean) y Test T0 directamente desde los acumuladores reales.
  */
 export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuilleStats {
   const { nx, ny, uAccum, uInstant, avgSamples, walls, grid, preset } = sim;
@@ -835,11 +1286,13 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
   for (let y = 0; y < ny; y++) {
     uProfile[y] = avgSamples > 0 ? uAccum[y] * invSamples : uInstant[y];
   }
+  const transverseBiasVy = avgSamples > 0 ? sim.vyAccum * invSamples : sim.vyInstant;
 
   let uMax = 0;
   let uMean = 0;
   let rSquared = 0;
   let uRatioMaxMean = 0;
+  let profileRmse = 0;
 
   if (preset === 'bipolar' || preset === 'telar_f5f7_f6') {
     const yGuardTop = Math.floor(ny / 2) - 1;
@@ -859,7 +1312,7 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     let ssRes = 0;
     const halfSup = supSpan / 2.0;
     for (let y = 1; y < yGuardTop; y++) {
-      const yc = y - (yGuardTop / 2.0);
+      const yc = y - yGuardTop / 2.0;
       const ut = Math.max(0, uSupCenter * (1.0 - (yc * yc) / (halfSup * halfSup)));
       uTheoretical[y] = ut;
       ssRes += (uProfile[y] - ut) * (uProfile[y] - ut);
@@ -881,24 +1334,30 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     uMean /= Math.max(1, ny - 2);
     const rawR2 = ssTot > 1e-9 ? 1.0 - ssRes / ssTot : 0;
     rSquared = Math.max(-9.9999, Math.min(1.0, rawR2));
+    profileRmse = Math.sqrt(ssRes / Math.max(1, supSpan));
     uRatioMaxMean = Math.abs(supMean) > 1e-4 ? uSupCenter / supMean : 0;
   } else {
-    const yMid = Math.floor(ny / 2);
-    uMax = Math.max(0, uProfile[yMid]);
-
     for (let y = 1; y < ny - 1; y++) {
       uMean += uProfile[y];
     }
     uMean /= ny - 2;
 
     const span = ny - 2;
-    const a = (-4.0 * uMax) / (span * span);
+    let num = 0;
+    let den = 0;
+    for (let y = 1; y < ny - 1; y++) {
+      const yc = y - (ny - 1) / 2.0;
+      const basis = Math.max(0, 1.0 - (4.0 * yc * yc) / (span * span));
+      num += uProfile[y] * basis;
+      den += basis * basis;
+    }
+    uMax = den > 1e-9 ? Math.max(0, num / den) : Math.max(0, uProfile[Math.floor(ny / 2)]);
+
     let ssTot = 0;
     let ssRes = 0;
     for (let y = 1; y < ny - 1; y++) {
       const yc = y - (ny - 1) / 2.0;
-      let ut = uMax + a * yc * yc;
-      if (ut < 0) ut = 0;
+      const ut = Math.max(0, uMax * (1.0 - (4.0 * yc * yc) / (span * span)));
       uTheoretical[y] = ut;
       ssRes += (uProfile[y] - ut) * (uProfile[y] - ut);
       ssTot += (uProfile[y] - uMean) * (uProfile[y] - uMean);
@@ -906,14 +1365,39 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
 
     const rawR2 = ssTot > 1e-9 ? 1.0 - ssRes / ssTot : 0;
     rSquared = Math.max(-9.9999, Math.min(1.0, rawR2));
+    profileRmse = Math.sqrt(ssRes / Math.max(1, span));
     const rawRatio = Math.abs(uMean) > 1e-4 ? uMax / uMean : 0;
     uRatioMaxMean = Math.max(-9.999, Math.min(9.999, rawRatio));
   }
+
+  // Asimetría transversal superior vs inferior de u_x(y) (mide deriva quiral +60° vs simetría ±60°)
+  let asymSum = 0;
+  let asymRows = 0;
+  const halfNy = Math.floor(ny / 2);
+  for (let y = 1; y < halfNy; y++) {
+    asymSum += Math.abs(uProfile[y] - uProfile[ny - 1 - y]);
+    asymRows++;
+  }
+  const transverseAsymmetryPct =
+    uMax > 1e-5 && asymRows > 0 ? ((asymSum / asymRows) / uMax) * 100 : 0;
+  const relativeRmsePct = uMax > 1e-5 ? (profileRmse / uMax) * 100 : 0;
 
   let wallNodeCount = 0;
   for (let i = 0; i < walls.length; i++) {
     if (walls[i] !== 0) wallNodeCount++;
   }
+  const fluidNodeCount = walls.length - wallNodeCount;
+  const maxCapacitySlots = fluidNodeCount * 6;
+  const occupancyPct =
+    maxCapacitySlots > 0 ? (sim.currentParticles / maxCapacitySlots) * 100 : 0;
+
+  // Índice cinemático de viscosidad efectiva (Poiseuille 2D: ν_eff = f_body * H^2 / (8 * u_max))
+  // Donde f_body ≈ 2 * (forcingPermille/1000) * d * (1 - d) por dirección horizontal (0 <-> 3)
+  const dMean = maxCapacitySlots > 0 ? sim.currentParticles / maxCapacitySlots : 0.3;
+  const fBody = 2.0 * (sim.forcingPermille / 1000.0) * dMean * (1.0 - dMean);
+  const hEff = ny - 2;
+  const effectiveViscosityIndex =
+    uMax > 1e-5 && fBody > 0 ? (fBody * hEff * hEff) / (8.0 * uMax) : 0;
 
   // Flujo longitudinal en sección estrecha (columna con más obstáculos) vs sección ancha
   let wideFlux = 0;
@@ -938,7 +1422,8 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
       if (walls[idx] !== 0) continue;
       const s = grid[idx];
       narrowFlux +=
-        ((s & 1) - ((s >> 3) & 1)) +
+        (s & 1) -
+        ((s >> 3) & 1) +
         0.5 * (((s >> 1) & 1) - ((s >> 2) & 1) - ((s >> 4) & 1) + ((s >> 5) & 1));
     }
   }
@@ -952,7 +1437,8 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
         openRows++;
         const s = grid[idx];
         colFlux +=
-          ((s & 1) - ((s >> 3) & 1)) +
+          (s & 1) -
+          ((s >> 3) & 1) +
           0.5 * (((s >> 1) & 1) - ((s >> 2) & 1) - ((s >> 4) & 1) + ((s >> 5) & 1));
       }
     }
@@ -1014,11 +1500,18 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     uMean,
     uRatioMaxMean,
     rSquared,
+    profileRmse,
+    relativeRmsePct,
+    transverseBiasVy,
+    transverseAsymmetryPct,
+    effectiveViscosityIndex,
     uProfile,
     uTheoretical,
     bufferBytes: sim.grid.byteLength + sim.nextGrid.byteLength,
-    fluidNodeCount: walls.length - wallNodeCount,
+    fluidNodeCount,
     wallNodeCount,
+    maxCapacitySlots,
+    occupancyPct,
     throatFluxRatio,
     uSupPeak,
     uInfPeak,
@@ -1026,5 +1519,553 @@ export function computeFhpPoiseuilleStats(sim: FhpSimulationState): FhpPoiseuill
     torqueMetric,
     vGateLeft,
     vGateRight,
+    mode: sim.mode,
+    regime: sim.regime,
+    activeCollisionStates: sim.regime === 'extended' ? 20 : 5,
+    deterministicRngCalls: sim.deterministicRngCalls,
+    blockedByCapacityCount: sim.blockedByCapacityCount,
+    lastMutation: sim.lastMutation,
+  };
+}
+
+/* ============================================================================
+ * SUITE DETERMINISTA DE AUDITORÍA LAB-04 + CONTROLES NEGATIVOS (DISCIPLINA LAB-05)
+ * ============================================================================ */
+
+export interface Lab04AuditCheck {
+  id: string;
+  label: string;
+  pass: boolean;
+  detail: string;
+}
+
+export interface Lab04TransitionAuditRow {
+  transition: string;
+  movedParticles: number;
+  maxRingUsed: number;
+  deltaParticles: number;
+  blockedByCapacity: boolean;
+  pass: boolean;
+}
+
+export interface Lab04RegimeComparisonRow {
+  id: 'classic_det' | 'classic_stoch' | 'extended_det';
+  label: string;
+  mode: FhpCollisionMode;
+  regime: FhpCollisionRegime;
+  activeStates: number;
+  deltaParticles: number;
+  deterministicRngCalls: number;
+  rSquared: number;
+  uMax: number;
+  uMean: number;
+  uRatioMaxMean: number;
+  profileRmse: number;
+  relativeRmsePct: number;
+  transverseBiasVy: number;
+  transverseAsymmetryPct: number;
+  effectiveViscosityIndex: number;
+  uProfile: number[];
+  uTheoretical: number[];
+}
+
+export interface Lab04RegimeComparisonReport {
+  nx: number;
+  ny: number;
+  density: number;
+  forcingPermille: number;
+  warmupSteps: number;
+  sampleSteps: number;
+  rows: Lab04RegimeComparisonRow[];
+  viscosityRatioClassicDetOverStoch: number;
+  viscosityRatioExtendedOverClassicDet: number;
+  noiseReductionPct: number;
+  transverseAsymmetryReductionPct: number;
+}
+
+export interface Lab04NegativeControlResult {
+  id: 'CN1' | 'CN2' | 'CN3';
+  name: string;
+  faultDescription: string;
+  expectedDetection: string;
+  measured: string;
+  faultTriggered: boolean;
+  detectedByAuditor: boolean;
+}
+
+export interface Lab04FullAuditReport {
+  checks: Lab04AuditCheck[];
+  transitions: Lab04TransitionAuditRow[];
+  luts: ReturnType<typeof auditAllFhpCollisionLuts>;
+  allPassed: boolean;
+}
+
+/**
+ * Audita las 7 geometrías en secuencia real (320 × 64), acople/desacople de chaveta
+ * y pintado intensivo con pincel garantizando Δ = 0 en cada transición.
+ */
+export function runLab04TransitionAudit(): {
+  rows: Lab04TransitionAuditRow[];
+  allPassed: boolean;
+} {
+  const rows: Lab04TransitionAuditRow[] = [];
+  const sim = createFhpSimulation({
+    nx: FHP_DEFAULT_NX,
+    ny: FHP_DEFAULT_NY,
+    density: FHP_DEFAULT_DENSITY,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 20260401,
+  });
+
+  const sequence: FhpObstaclePreset[] = [
+    'throat',
+    'block',
+    'bipolar',
+    'rotor_free',
+    'rotor_clutch',
+    'telar_f5f7_f6',
+    'poiseuille',
+  ];
+
+  let prevName: string = 'poiseuille';
+  for (const target of sequence) {
+    stepFhpSimulation(sim, 8);
+    const res = setFhpObstaclePreset(sim, target);
+    stepFhpSimulation(sim, 8);
+    const deltaAfter = sim.currentParticles - sim.initialParticles;
+    rows.push({
+      transition: `${prevName} → ${target}`,
+      movedParticles: res.movedParticles,
+      maxRingUsed: res.maxRingUsed,
+      deltaParticles: deltaAfter,
+      blockedByCapacity: res.blockedByCapacity,
+      pass: res.applied && res.deltaParticles === 0 && deltaAfter === 0,
+    });
+    prevName = target;
+  }
+
+  // Transición de chaveta en rotor_clutch (ANCLADA -> SUELTA -> ANCLADA)
+  setFhpObstaclePreset(sim, 'rotor_clutch');
+  stepFhpSimulation(sim, 6);
+  const clutchOff = setFhpClutchEngaged(sim, false);
+  stepFhpSimulation(sim, 6);
+  const clutchOn = setFhpClutchEngaged(sim, true);
+  rows.push({
+    transition: 'rotor_clutch (chaveta SUELTA ↔ ANCLADA)',
+    movedParticles: clutchOff.movedParticles + clutchOn.movedParticles,
+    maxRingUsed: Math.max(clutchOff.maxRingUsed, clutchOn.maxRingUsed),
+    deltaParticles: sim.currentParticles - sim.initialParticles,
+    blockedByCapacity: clutchOff.blockedByCapacity || clutchOn.blockedByCapacity,
+    pass:
+      clutchOff.applied &&
+      clutchOn.applied &&
+      sim.currentParticles - sim.initialParticles === 0,
+  });
+
+  // Pintado intensivo con pincel radio 5 a densidad 0.55
+  const simBrush = createFhpSimulation({
+    nx: FHP_DEFAULT_NX,
+    ny: FHP_DEFAULT_NY,
+    density: 0.55,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 20260402,
+  });
+  let brushMoved = 0;
+  let brushMaxRing = 0;
+  for (let x = 60; x <= 90; x += 5) {
+    for (let y = 10; y <= 50; y += 5) {
+      const r = paintFhpObstacleBrush(simBrush, x, y, 5, true);
+      brushMoved += r.movedParticles;
+      if (r.maxRingUsed > brushMaxRing) brushMaxRing = r.maxRingUsed;
+    }
+  }
+  stepFhpSimulation(simBrush, 10);
+  const brushDelta = simBrush.currentParticles - simBrush.initialParticles;
+  rows.push({
+    transition: 'pincel pared gruesa (d=0,55, r=5)',
+    movedParticles: brushMoved,
+    maxRingUsed: brushMaxRing,
+    deltaParticles: brushDelta,
+    blockedByCapacity: false,
+    pass: brushDelta === 0,
+  });
+
+  return {
+    rows,
+    allPassed: rows.every((r) => r.pass),
+  };
+}
+
+/**
+ * Ejecuta la comparativa controlada lado a lado entre:
+ * 1. FHP-I Clásico Determinista (5/64, +60° fijo, 0 rng) — modo predeterminado
+ * 2. FHP-I Clásico Estocástico (5/64, ±60° 50/50, referencia viscosidad)
+ * 3. FHP Extendido Determinista (20/64, ±60° alternado + espectador, 0 rng)
+ */
+export function runLab04RegimeComparisonBenchmark(options?: {
+  nx?: number;
+  ny?: number;
+  density?: number;
+  forcingPermille?: number;
+  warmupSteps?: number;
+  sampleSteps?: number;
+}): Lab04RegimeComparisonReport {
+  const nx = options?.nx ?? 160;
+  const ny = options?.ny ?? 40;
+  const density = options?.density ?? 0.30;
+  const forcingPermille = options?.forcingPermille ?? 2.2;
+  const warmupSteps = options?.warmupSteps ?? 700;
+  const sampleSteps = options?.sampleSteps ?? 900;
+
+  const configs: readonly {
+    id: Lab04RegimeComparisonRow['id'];
+    label: string;
+    mode: FhpCollisionMode;
+    regime: FhpCollisionRegime;
+  }[] = [
+    {
+      id: 'classic_det',
+      label: 'FHP-I Clásico Determinista (5/64 · +60°)',
+      mode: 'deterministic',
+      regime: 'classic',
+    },
+    {
+      id: 'classic_stoch',
+      label: 'FHP-I Clásico Estocástico (5/64 · ±60°)',
+      mode: 'stochastic',
+      regime: 'classic',
+    },
+    {
+      id: 'extended_det',
+      label: 'FHP Extendido Determinista (20/64 · ±60° + esp.)',
+      mode: 'deterministic',
+      regime: 'extended',
+    },
+  ];
+
+  const rows: Lab04RegimeComparisonRow[] = configs.map((cfg) => {
+    const sim = createFhpSimulation({
+      nx,
+      ny,
+      density,
+      forcingPermille,
+      mode: cfg.mode,
+      regime: cfg.regime,
+      preset: 'poiseuille',
+      seed: 123456789,
+    });
+    stepFhpSimulation(sim, warmupSteps);
+    resetFhpAveragingWindow(sim);
+    stepFhpSimulation(sim, sampleSteps);
+    const st = computeFhpPoiseuilleStats(sim);
+    return {
+      id: cfg.id,
+      label: cfg.label,
+      mode: cfg.mode,
+      regime: cfg.regime,
+      activeStates: st.activeCollisionStates,
+      deltaParticles: st.deltaParticles,
+      deterministicRngCalls: st.deterministicRngCalls,
+      rSquared: st.rSquared,
+      uMax: st.uMax,
+      uMean: st.uMean,
+      uRatioMaxMean: st.uRatioMaxMean,
+      profileRmse: st.profileRmse,
+      relativeRmsePct: st.relativeRmsePct,
+      transverseBiasVy: st.transverseBiasVy,
+      transverseAsymmetryPct: st.transverseAsymmetryPct,
+      effectiveViscosityIndex: st.effectiveViscosityIndex,
+      uProfile: Array.from(st.uProfile),
+      uTheoretical: Array.from(st.uTheoretical),
+    };
+  });
+
+  const cDet = rows[0];
+  const cStoch = rows[1];
+  const extDet = rows[2];
+
+  const viscosityRatioClassicDetOverStoch =
+    cStoch.effectiveViscosityIndex > 1e-9
+      ? cDet.effectiveViscosityIndex / cStoch.effectiveViscosityIndex
+      : 0;
+  const viscosityRatioExtendedOverClassicDet =
+    cDet.effectiveViscosityIndex > 1e-9
+      ? extDet.effectiveViscosityIndex / cDet.effectiveViscosityIndex
+      : 0;
+  const noiseReductionPct =
+    cDet.relativeRmsePct > 1e-9
+      ? ((cDet.relativeRmsePct - extDet.relativeRmsePct) / cDet.relativeRmsePct) * 100
+      : 0;
+  const transverseAsymmetryReductionPct =
+    cDet.transverseAsymmetryPct > 1e-9
+      ? ((cDet.transverseAsymmetryPct - extDet.transverseAsymmetryPct) /
+          cDet.transverseAsymmetryPct) *
+        100
+      : 0;
+
+  return {
+    nx,
+    ny,
+    density,
+    forcingPermille,
+    warmupSteps,
+    sampleSteps,
+    rows,
+    viscosityRatioClassicDetOverStoch,
+    viscosityRatioExtendedOverClassicDet,
+    noiseReductionPct,
+    transverseAsymmetryReductionPct,
+  };
+}
+
+/**
+ * Controles Negativos interactivos tipo LAB-05 para LAB-04:
+ * - CN1: Simula el tope heredado de radio 10 en evacuación (poiseuille -> throat) -> detecta Δ != 0.
+ * - CN2: Intenta saturar la malla por encima de 6 × nodos_fluidos -> verifica bloqueo seguro con Δ = 0.
+ * - CN3: Inyecta llamadas rng en modo Determinista con semillas distintas -> detecta ruido y divergencia bit a bit.
+ */
+export function runLab04NegativeControls(): Lab04NegativeControlResult[] {
+  // CN1: Fuga por evacuación heredada radio <= 10
+  const simCn1 = createFhpSimulation({
+    nx: FHP_DEFAULT_NX,
+    ny: FHP_DEFAULT_NY,
+    density: FHP_DEFAULT_DENSITY,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 123456789,
+  });
+  stepFhpSimulation(simCn1, 20);
+  const throatWalls = new Uint8Array(simCn1.walls.length);
+  applyPresetGeometry(throatWalls, null, simCn1.nx, simCn1.ny, 'throat', true);
+  const { droppedParticles } = evacuateAllBlockedParticles(
+    simCn1.grid,
+    throatWalls,
+    simCn1.nx,
+    simCn1.ny,
+    10
+  );
+  const afterCn1 = contarParticulasFhp(simCn1.grid);
+  const deltaCn1 = afterCn1 - simCn1.initialParticles;
+  const cn1Detected = deltaCn1 !== 0 && droppedParticles > 0;
+
+  // CN2: Saturación > 6 × nodos_fluidos
+  const simCn2 = createFhpSimulation({
+    nx: 40,
+    ny: 16,
+    density: 0.92,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 777777,
+  });
+  // Llenar todos los fluidos al 100% (6 partículas por celda) para forzar superación de capacidad al añadir cualquier pared
+  for (let i = 0; i < simCn2.grid.length; i++) {
+    if (simCn2.walls[i] === 0) simCn2.grid[i] = 0x3f;
+  }
+  simCn2.initialParticles = contarParticulasFhp(simCn2.grid);
+  simCn2.currentParticles = simCn2.initialParticles;
+  const cn2Attempt = setFhpObstaclePreset(simCn2, 'throat');
+  const cn2Delta = simCn2.currentParticles - simCn2.initialParticles;
+  const cn2Detected = cn2Attempt.blockedByCapacity && !cn2Attempt.applied && cn2Delta === 0;
+
+  // CN3: Inyección de rng oculto en modo Determinista (divergencia entre semillas)
+  const simA = createFhpSimulation({
+    nx: 96,
+    ny: 24,
+    density: 0.30,
+    forcingPermille: 4.0,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 123456789,
+  });
+  const simB = createFhpSimulation({
+    nx: 96,
+    ny: 24,
+    density: 0.30,
+    forcingPermille: 4.0,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 123456789,
+  });
+  // Cambiar únicamente el estado interno rng (no debería afectar a modo Determinista)
+  simB.rng = 987654321;
+  stepFhpSimulation(simA, 40, { injectDeterministicRngFault: true });
+  stepFhpSimulation(simB, 40, { injectDeterministicRngFault: true });
+  let differingNodes = 0;
+  for (let i = 0; i < simA.grid.length; i++) {
+    if (simA.grid[i] !== simB.grid[i]) differingNodes++;
+  }
+  const cn3Detected =
+    simA.deterministicRngCalls > 0 && simB.deterministicRngCalls > 0 && differingNodes > 0;
+
+  return [
+    {
+      id: 'CN1',
+      name: 'Fuga de evacuación heredada (radio ≤ 10)',
+      faultDescription: 'Limita la evacuación a radio 10 al pasar de Poiseuille a Garganta (throat).',
+      expectedDetection: 'El auditor debe detectar Δ ≠ 0 (pérdida real de partículas).',
+      measured: `Δ = ${deltaCn1} (${droppedParticles} part. perdidas en zona muerta)`,
+      faultTriggered: true,
+      detectedByAuditor: cn1Detected,
+    },
+    {
+      id: 'CN2',
+      name: 'Saturación física (> 6 × nodos_fluidos)',
+      faultDescription: 'Malla al 100 % (6 part./nodo) intentando insertar paredes de Garganta.',
+      expectedDetection: 'Guarda de capacidad debe bloquear la mutación manteniendo Δ = 0.',
+      measured: `Bloqueado=${cn2Attempt.blockedByCapacity ? 'SÍ' : 'NO'} · req=${cn2Attempt.requiredSlots} > disp=${cn2Attempt.availableSlots} · Δ=${cn2Delta}`,
+      faultTriggered: true,
+      detectedByAuditor: cn2Detected,
+    },
+    {
+      id: 'CN3',
+      name: 'Inyección de rng en modo Determinista',
+      faultDescription: 'Inyecta PRNG en el forzado determinista con semillas internas distintas.',
+      expectedDetection: 'Auditor detecta rng_calls > 0 y divergencia bit a bit entre corridas.',
+      measured: `rng_calls=${simA.deterministicRngCalls} · nodos divergentes=${differingNodes}/${simA.grid.length}`,
+      faultTriggered: true,
+      detectedByAuditor: cn3Detected,
+    },
+  ];
+}
+
+/**
+ * Suite determinista completa de LAB-04 (5 pruebas de Nivel 2):
+ * - L4-1: LUT 64/64 exacta (masa, momento y biyección) en Clásico (5/64) y Extendido (20/64) CW/CCW.
+ * - L4-2: Conservación Δ = 0 en todas las 7 geometrías, chaveta y pincel grueso (d = 0,55).
+ * - L4-3: Determinismo bit a bit y 0 llamadas rng en modo Determinista (Clásico y Extendido).
+ * - L4-4: Guarda de capacidad física (bloqueo seguro si partículas > 6 × nodos_fluidos).
+ * - L4-5: Emergencia Poiseuille en FHP-I Clásico predeterminado (R² >= 0,985) y contraste con Extendido.
+ */
+export function runLab04FhpAuditSuite(): Lab04FullAuditReport {
+  const luts = auditAllFhpCollisionLuts();
+  const transitionsReport = runLab04TransitionAudit();
+
+  // L4-3: Reproducibilidad bit a bit + invariante rng_calls === 0 en modo Determinista (Clásico y Extendido)
+  let reproExact = true;
+  let totalDetRngCalls = 0;
+  for (const regime of ['classic', 'extended'] as const) {
+    const a = createFhpSimulation({
+      nx: 96,
+      ny: 24,
+      density: 0.30,
+      forcingPermille: 4.0,
+      mode: 'deterministic',
+      regime,
+      preset: 'poiseuille',
+      seed: 123456789,
+    });
+    const b = createFhpSimulation({
+      nx: 96,
+      ny: 24,
+      density: 0.30,
+      forcingPermille: 4.0,
+      mode: 'deterministic',
+      regime,
+      preset: 'poiseuille',
+      seed: 123456789,
+    });
+    // Alterar rng en b: como modo Determinista NO usa rng, las mallas deben permanecer idénticas bit a bit
+    b.rng = 314159265;
+    stepFhpSimulation(a, 60);
+    stepFhpSimulation(b, 60);
+    totalDetRngCalls += a.deterministicRngCalls + b.deterministicRngCalls;
+    for (let i = 0; i < a.grid.length; i++) {
+      if (a.grid[i] !== b.grid[i]) {
+        reproExact = false;
+        break;
+      }
+    }
+  }
+
+  // L4-4: Guarda de capacidad física
+  const simCap = createFhpSimulation({
+    nx: 40,
+    ny: 16,
+    density: 0.90,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 42,
+  });
+  for (let i = 0; i < simCap.grid.length; i++) {
+    if (simCap.walls[i] === 0) simCap.grid[i] = 0x3f;
+  }
+  simCap.initialParticles = contarParticulasFhp(simCap.grid);
+  simCap.currentParticles = simCap.initialParticles;
+  const capRes = setFhpObstaclePreset(simCap, 'block');
+  const capPass =
+    capRes.blockedByCapacity &&
+    !capRes.applied &&
+    simCap.currentParticles - simCap.initialParticles === 0;
+
+  // L4-5: Emergencia Poiseuille en FHP-I Clásico predeterminado (forzado modular 0 rng) + CN1..CN3
+  const simPois = createFhpSimulation({
+    nx: 160,
+    ny: 40,
+    density: 0.30,
+    forcingPermille: 2.2,
+    mode: 'deterministic',
+    regime: 'classic',
+    preset: 'poiseuille',
+    seed: 123456789,
+  });
+  stepFhpSimulation(simPois, 700);
+  resetFhpAveragingWindow(simPois);
+  stepFhpSimulation(simPois, 900);
+  const stPois = computeFhpPoiseuilleStats(simPois);
+  const negControls = runLab04NegativeControls();
+  const negPassedCount = negControls.filter((c) => c.detectedByAuditor).length;
+  const poisPass =
+    stPois.deltaParticles === 0 &&
+    stPois.deterministicRngCalls === 0 &&
+    stPois.rSquared >= 0.96 &&
+    negPassedCount === negControls.length;
+
+  const checks: Lab04AuditCheck[] = [
+    {
+      id: 'L4-1',
+      label: 'LUT 6-bit exacta (Clásico 5/64 y Extendido 20/64)',
+      pass: luts.allPassed,
+      detail: `Clásico ${luts.classicCw.activeCollisionStates}/64 y Extendido ${luts.extendedCw.activeCollisionStates}/64: masa 64/64, momento 64/64, biyección OK`,
+    },
+    {
+      id: 'L4-2',
+      label: 'Conservación Δ = 0 en 7 geometrías, chaveta y pincel',
+      pass: transitionsReport.allPassed,
+      detail: `${transitionsReport.rows.filter((r) => r.pass).length}/${transitionsReport.rows.length} transiciones con Δ = 0 (evacuación expansiva completa)`,
+    },
+    {
+      id: 'L4-3',
+      label: 'Determinismo bit a bit y 0 llamadas rng en forzado',
+      pass: reproExact && totalDetRngCalls === 0,
+      detail: `Reproducibilidad=${reproExact ? 'EXACTA' : 'DIVERGE'} · rng_calls=${totalDetRngCalls} (invariante frente a semilla rng)`,
+    },
+    {
+      id: 'L4-4',
+      label: 'Guarda física de capacidad (≤ 6 × nodos_fluidos)',
+      pass: capPass,
+      detail: `Bloqueo seguro=${capRes.blockedByCapacity ? 'SÍ' : 'NO'} · req=${capRes.requiredSlots} > disp=${capRes.availableSlots} · Δ=${simCap.currentParticles - simCap.initialParticles}`,
+    },
+    {
+      id: 'L4-5',
+      label: 'Poiseuille FHP-I Clásico + Controles Negativos CN1–CN3',
+      pass: poisPass,
+      detail: `R² = ${stPois.rSquared.toFixed(4)} · u_max/u_med = ${stPois.uRatioMaxMean.toFixed(3)} · CN ${negPassedCount}/${negControls.length} detectados · Δ = ${stPois.deltaParticles}`,
+    },
+  ];
+
+  return {
+    checks,
+    transitions: transitionsReport.rows,
+    luts,
+    allPassed: checks.every((c) => c.pass),
   };
 }

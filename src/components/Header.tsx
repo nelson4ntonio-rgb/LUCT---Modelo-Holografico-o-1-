@@ -60,7 +60,8 @@ export type NavTab =
   | 'escarabajo_config'
   | 'escarabajo_operacion'
   | 'voxel_cube_o1'
-  | 'audit_checklist';
+  | 'audit_checklist'
+  | 'hipotesis_lab';
 
 interface HeaderProps {
   activeTab: NavTab;
@@ -97,6 +98,7 @@ const COMMERCIAL_TABS: { id: NavTab; label: string; badge: string }[] = [
   { id: 'home', label: '06. 📊 Benchmark 1600:1 & Especificaciones', badge: 'Métricas' },
   { id: 'fhp_fluid', label: '07. 🧪 Fluidos & Programadores (FHP-I)', badge: 'Programadores' },
   { id: 'escarabajo_config', label: '08. ⚙️ Escarabajo · Configurar', badge: 'Configurar' },
+  { id: 'hipotesis_lab', label: '09. 🪐 Laboratorios de Hipótesis (Gravedad y Órbitas)', badge: 'Nivel 3' },
 ];
 
 const INTERNAL_MATH_TABS: { id: NavTab; label: string; badge: string }[] = [
@@ -485,6 +487,20 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <span className="text-sm">⚙️</span>
             <span className="whitespace-nowrap">8. Escarabajo · Configurar</span>
+          </button>
+
+          {/* 9° LABORATORIOS DE HIPÓTESIS (NIVEL 3: GRAVEDAD 53/54, ÓRBITAS Y FICHA DE PUENTE) */}
+          <button
+            onClick={() => { setActiveTab('hipotesis_lab'); setOpenDropdown(null); }}
+            title="09. Laboratorios de Hipótesis (Nivel 3): Menú extensible de hipótesis, Espejo Métrico, Gravedad 53/54 y Órbitas R·v² = G·M"
+            className={`px-3.5 py-1.5 rounded-xl font-mono text-xs flex items-center gap-1.5 border cursor-pointer transition-all ${
+              activeTab === 'hipotesis_lab'
+                ? 'bg-[#DFAA5B] border-white text-[#0A101D] font-black shadow-[0_0_15px_rgba(223,170,91,0.55)]'
+                : 'bg-slate-900/90 border-[#DFAA5B]/60 text-[#F5DCB0] hover:border-[#DFAA5B] hover:text-white font-bold'
+            }`}
+          >
+            <span className="text-sm">🪐</span>
+            <span className="whitespace-nowrap">9. Laboratorios de Hipótesis</span>
           </button>
 
           {/* CARPETA PRIVADA EXCLUSIVA PARA EL PROPIETARIO (NELSON) */}
